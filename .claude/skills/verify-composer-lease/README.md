@@ -104,7 +104,7 @@ Copy the folder out of the repository; TLC writes beside the model. With Java an
 available, run from the repository root (set `TLA2TOOLS_JAR` to the absolute jar path):
 
 ```sh
-export TMPDIR="$HOME/.cache/ovis-tmp/invariants/composer"
+export TMPDIR="$HOME/.cache/ovis-tmp/composer-lease"
 mkdir -p "$TMPDIR"
 dir=$(mktemp -d "$TMPDIR/tlc-XXXXXX")
 cp -R .claude/skills/verify-composer-lease/. "$dir/"
