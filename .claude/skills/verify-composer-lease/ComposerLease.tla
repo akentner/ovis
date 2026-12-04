@@ -1,6 +1,6 @@
 ---------------------------- MODULE ComposerLease ----------------------------
 EXTENDS Naturals, Sequences
-CONSTANTS LockModes, Cases, AllowExpiry, Mutation
+CONSTANTS LockModes, Cases, AllowExpiry, Interleavings, Mutation
 VARIABLES locked, scenario, text, mark, lease, lock, tab, events, move, edit,
           handed, lostEdit, unrestricted
 vars == <<locked, scenario, text, mark, lease, lock, tab, events, move, edit,
@@ -15,6 +15,9 @@ Chars(v) == {v[i] : i \in 1..Len(v)}
 Quoted == scenario = "quote"
 Movable == scenario \in {"move", "quote"}
 EditCase == scenario \in {"append", "retype", "edit"}
+\* Workload bounds, not changes to the store. The findings opt back into
+\* timings left out of the main run; the invariant oracles never consult them.
+CanEdit(t) == "editDuringAck" \in Interleavings \/ tab[Other(t)].pc # "writeAck"
 Idle(t) == tab[t].pc \in {"idle", "wait", "done"}
 Free(k) == lock[k] = 0
 Keep == UNCHANGED <<locked, scenario>>
@@ -98,7 +101,7 @@ Deliver(t,k) ==
 \* the same bytes in a later turn. Editor t may itself be the pending sender.
 EditBox(t) ==
   LET k == "old" IN
-  /\ EditCase /\ Idle(t) /\ handed # {} /\ edit = 0 /\ text[k] = Original
+  /\ EditCase /\ Idle(t) /\ CanEdit(t) /\ handed # {} /\ edit = 0 /\ text[k] = Original
   /\ \E op \in {"append","clear"} :
        /\ scenario = "edit" \/ (op = "append") = (scenario = "append")
        /\ scenario = "edit" \/ scenario = "retype" \/ tab[t].pc = "wait"
@@ -108,7 +111,8 @@ EditBox(t) ==
   /\ Notice(t,k)
   /\ UNCHANGED <<mark, lease, lock, move, handed, lostEdit, unrestricted>>
 Retype(t) ==
-  /\ edit = t /\ Idle(t) /\ text["old"] = <<>>
+  /\ edit = t /\ Idle(t) /\ CanEdit(t) /\ text["old"] = <<>>
+  /\ "retypeBeforeRefresh" \in Interleavings \/ tab[Other(t)].pc # "wait" \/ tab[Other(t)].edited
   /\ text' = [text EXCEPT !["old"] = <<2>>] /\ edit' = 3 /\ Notice(t,"old")
   /\ UNCHANGED <<tab, mark, lease, lock, move, handed, lostEdit, unrestricted>>
 
@@ -138,6 +142,7 @@ AckMark(t) ==
 End(t) ==
   LET k == tab[t].k IN
   /\ tab[t].pc = "end" /\ PC(t,"done") /\ lease' = [lease EXCEPT ![k] = 0]
+  /\ "endDuringMove" \in Interleavings \/ k # "old" \/ tab[Other(t)].pc \notin {"destination","moveLease"}
   /\ Notice(t,k)
   /\ UNCHANGED <<text, mark, lock, move, edit, handed, lostEdit, unrestricted>>
 

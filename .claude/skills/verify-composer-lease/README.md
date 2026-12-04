@@ -14,19 +14,31 @@ not how many messages the server accepts, replays or types.
 
 ## What it has found
 
-Each row below is a trace with **no mutation**. Tests in
-`src/lib/composerDraft.lease-findings.test.ts` use two real `ComposerDraftStore` instances and
-one in-memory storage map. No server, shell, browser or sleeps. The five defects have ordinary
-failing assertions, kept separately from the existing green suite. The expiry control is green.
+All six `finding-*` configurations use the pinned production behavior (`Mutation = "none"`).
 
-| Config | Trace against the implementation | Regression test |
-| --- | --- | --- |
-| `finding-http-claim` | Both `claim` calls refresh matching text and pass even the final `begin` lease read before either lease write becomes visible. Both return true. | `hands one draft to at most one unlocked claimant` |
-| `finding-http-move` | `move` writes the destination before clearing the source. With neither key locked, a second tab claims the source during the copy; the mover can then claim the destination. | `does not offer a moving draft under both keys without locks` |
-| `finding-secure-move` | The first claim section **ends** at handoff. The mover takes the source lock and refreshes source text. The first tab's async `settle` and `end` clear text and lease. The mover's `inFlight(from)` now sees no lease, but `read(from)` still names the text it cached. The new key is claimable. No two lock holders or expiry needed. | `does not revive a draft acknowledged while a source-locked move reads the destination` |
-| `finding-ack-edit` | `settle` reads the original. Another tab appends before `set` writes the previously computed empty remainder. The append disappears. | `keeps an append between the acknowledgement read and write` |
-| `finding-retyped` | The other tab clears and retypes the same bytes. Neither storage event reaches the sender before settlement. `refresh` sees the original bytes, not the intervening empty box; `pending.edited` is still false. | `keeps an identical retype before either remote storage event arrives` |
-| `finding-expired` | A second tab can explicitly claim an abandoned, unchanged draft after 120,000 ms (strictly greater, not equal). This violates absolute at-most-once **by design**, not the live-lease promise. | `allows an explicit retry only after the abandoned claim expires` |
+- **Limit: unlocked sends and moves.** `underSendLock` documents that plain HTTP has no Web
+  Locks and localStorage has no compare-and-swap. `finding-http-claim` needs a Send press in
+  each tab within the storage-event latency; even that is not sufficient unless both final
+  lease checks run before either write. `finding-http-move` exposes both keys between copying
+  and clearing. Moving alone doesn't send: the source can be claimed by the other tab during
+  the copy and the destination by the mover afterwards.
+- **Limit: acknowledgement versus remote editing.** A Web Lock around claim or move does not
+  serialize an ordinary box edit with `settle`. In `finding-ack-edit`, the acknowledgement
+  reads the original and its later write overwrites another tab's append: the write has no
+  compare-and-swap. In `finding-retyped`, the other tab clears and retypes the same bytes before
+  the sender observes the clear. Reading the present value cannot recover its edit history.
+- **Bug: a source-locked move revives an acknowledged draft.** In `finding-secure-move`, the
+  previous claim released the lock at handoff. The mover reads source text, then the sender's
+  async `settle` and `end` clear text and lease. The mover reads no lease and copies its cached
+  text. A later Send can claim it again. This is being fixed separately; this model and its
+  pins still describe the pre-fix order.
+- **Intended recovery.** `finding-expired` violates absolute at-most-once: another tab can
+  explicitly retry after the abandoned lease is strictly more than 120,000 ms old.
+- **Passing runs.** `ComposerLease` checks all four rules within the bounds below.
+  `passing-secure-claim` isolates live claims on a stationary key; `passing-secure-move-keys`
+  still finds no two simultaneously claimable copies even with the secure-move bug enabled.
+  Sequential handoffs are a different property. `passing-marked` checks the marked handoff
+  separately with and without locks.
 
 **Quoted drafts:** no unrestricted handoff was found in the marked-draft workload below,
 including both lock modes, both tabs and a move. The existing server tests
@@ -35,6 +47,17 @@ submissions with a shell in front and recorded no writes. Neither result establi
 arbitrary input starting with `>` is tagged, or that every lifecycle of a quote is safe.
 
 ## What the model covers and assumes
+
+**Left out of the main run because a rule breaks with it.** These are scheduling assumptions,
+not safeguards in the product. The main run still allows concurrent tabs, remote edits, delayed
+events and a move. No invariant consults these constants.
+
+| Main setting | Behavior a finding puts back |
+| --- | --- |
+| `LockModes = {TRUE}` | `finding-http-claim` and `finding-http-move` select `{FALSE}` to run without the source/claim lock. |
+| `Interleavings = {}` | `finding-ack-edit` allows `editDuringAck`: a remote box write between the ACK's read and write. `finding-retyped` allows `retypeBeforeRefresh`: the cleared box is retyped before the pending sender sees the clear. |
+| `Interleavings = {}` | `finding-secure-move` allows `endDuringMove`: the old send releases its lease after the mover reads source text but before it checks the lease. The source stays locked, and the ACK itself needs no lock. |
+| `AllowExpiry = FALSE` | `finding-expired` enables the abandoned-lease retry. It is deliberately outside the live-lease guarantee. |
 
 - **Bound.** Two tabs, two keys, one tracked draft, and either an empty destination or a second,
   unrelated draft that must not move. Each tab can hand off the original once. One move attempt,
@@ -109,20 +132,20 @@ counts and witnesses may vary. Passing runs exhausted the graph; a violation sto
 
 | Config (`.cfg`) | States | Depth | Wall | Verdict |
 | --- | ---: | ---: | ---: | --- |
-| `ComposerLease` | 805 | 7 | 1.23 s | `MoveNeverDuplicates` violated (first error; all four rules enabled) |
-| `finding-http-claim` | 219 | 14 | 1.17 s | `SentAtMostOnce` violated |
-| `finding-http-move` | 322 | 9 | 1.21 s | `MoveNeverDuplicates` violated |
-| `finding-secure-move` | 1,589 | 26 | 1.99 s | `SentAtMostOnce` violated |
-| `finding-ack-edit` | 254 | 13 | 1.17 s | `AckRemovesOnlySent` violated |
-| `finding-retyped` | 140 | 13 | 1.17 s | `AckRemovesOnlySent` violated |
-| `finding-expired` | 129 | 15 | 1.15 s | `SentAtMostOnce` violated (intended retry) |
-| `passing-secure-claim` | 196 | 14 | 1.12 s | No error, stationary live lease |
-| `passing-secure-move-keys` | 1,664 | 31 | 1.69 s | No simultaneous claimable copies; see `finding-secure-move` for sequential handoffs |
-| `passing-marked` | 3,856 | 25 | 1.48 s | No unrestricted marked handoff |
-| `broken-lease` | 187 | 15 | 1.16 s | `SentAtMostOnce` violated |
-| `broken-move` | 340 | 12 | 1.21 s | `MoveNeverDuplicates` violated |
-| `broken-prefix` | 94 | 14 | 1.11 s | `AckRemovesOnlySent` violated |
-| `broken-restriction` | 157 | 8 | 1.26 s | `AgentOnlyNeverToShell` violated |
+| `ComposerLease` | 2,832 | 22 | 2.25 s | No error, all four rules within the main bounds |
+| `finding-http-claim` | 216 | 14 | 1.70 s | `SentAtMostOnce` violated |
+| `finding-http-move` | 324 | 9 | 2.11 s | `MoveNeverDuplicates` violated |
+| `finding-secure-move` | 1,590 | 25 | 1.44 s | `SentAtMostOnce` violated |
+| `finding-ack-edit` | 250 | 12 | 1.88 s | `AckRemovesOnlySent` violated |
+| `finding-retyped` | 154 | 14 | 1.26 s | `AckRemovesOnlySent` violated |
+| `finding-expired` | 129 | 15 | 1.54 s | `SentAtMostOnce` violated (intended retry) |
+| `passing-secure-claim` | 196 | 14 | 1.22 s | No error, stationary live lease |
+| `passing-secure-move-keys` | 1,664 | 31 | 1.42 s | No simultaneous claimable copies; see `finding-secure-move` for sequential handoffs |
+| `passing-marked` | 3,856 | 25 | 1.60 s | No unrestricted marked handoff |
+| `broken-lease` | 180 | 15 | 1.49 s | `SentAtMostOnce` violated |
+| `broken-move` | 403 | 12 | 1.34 s | `MoveNeverDuplicates` violated |
+| `broken-prefix` | 94 | 14 | 1.32 s | `AckRemovesOnlySent` violated |
+| `broken-restriction` | 156 | 8 | 1.30 s | `AgentOnlyNeverToShell` violated |
 
 ### Tell a real bug from a wrong model
 

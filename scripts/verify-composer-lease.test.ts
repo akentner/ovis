@@ -8,8 +8,9 @@ const procedure = `Composer send-lease code changed. Before recording new pins:
    Update affected actions, bounds and view.ts. Do not treat two localStorage operations as one transaction.
 2. Copy the skill folder outside the checkout. From the copy, run every configuration:
    for cfg in *.cfg; do java -cp "$TLA2TOOLS_JAR" tlc2.TLC -workers 8 -config "$cfg" -metadir "meta-\${cfg%.cfg}" ComposerLease.tla > "\${cfg%.cfg}.log" 2>&1; done
-3. Compare each verdict to README.md: passing-* must exhaust, broken-* must violate its own rule.
-   Validate main and finding-* traces against the actual code. A fixed finding needs a green regression, not a weaker invariant.
+3. ComposerLease.cfg and passing-* must exhaust. Each finding-* and broken-* must violate its named rule.
+   Compare with README.md and validate new traces against the actual code. When a finding is fixed,
+   restore its timing to the main run; do not weaken an invariant or simply record new pins.
 4. Update the run table and only then run bun scripts/verify-composer-lease.ts --record and commit pins.json.`;
 
 it("keeps the composer lease AST pins in sync with the checked model", () => {
