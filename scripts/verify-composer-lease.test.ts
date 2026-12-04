@@ -1,0 +1,55 @@
+import { expect, it } from "bun:test";
+import { step } from "../.claude/skills/verify-composer-lease/view.ts";
+import { fail, files, read } from "./source-scan.ts";
+import { composerLeaseSlice, drift } from "./verify-composer-lease.ts";
+
+const procedure = `Composer send-lease code changed. Before recording new pins:
+1. Walk the changed declarations and their callers against .claude/skills/verify-composer-lease/ComposerLease.tla.
+   Update affected actions, bounds and view.ts. Do not treat two localStorage operations as one transaction.
+2. Copy the skill folder outside the checkout. From the copy, run every configuration:
+   for cfg in *.cfg; do java -cp "$TLA2TOOLS_JAR" tlc2.TLC -workers 8 -config "$cfg" -metadir "meta-\${cfg%.cfg}" ComposerLease.tla > "\${cfg%.cfg}.log" 2>&1; done
+3. Compare each verdict to README.md: passing-* must exhaust, broken-* must violate its own rule.
+   Validate main and finding-* traces against the actual code. A fixed finding needs a green regression, not a weaker invariant.
+4. Update the run table and only then run bun scripts/verify-composer-lease.ts --record and commit pins.json.`;
+
+it("keeps the composer lease AST pins in sync with the checked model", () => {
+  fail(drift(), procedure);
+});
+
+it.each([
+  ["src/lib/composerDraft.ts", "120_000", "12_000"],
+  ["src/lib/composerDraft.ts", "this.read(key).text === sent", "true"],
+  ["src/lib/composerDraft.ts", "current.slice(sent.length)", "current"],
+  ["src/lib/composerDraft.ts", 'this.set(from, "", "replace")', 'this.set(to, "", "replace")'],
+  ["src/lib/composerDraft.ts", 'this.storage().setItem(agentOnlyKey(key), "1")', 'this.storage().removeItem(agentOnlyKey(key))'],
+  ["src/lib/composerDraft.ts", "this.refresh(key); }, lease.at", "this.read(key); }, lease.at"],
+  ["src/lib/composerDraft.ts", "onDraftStorage(event.key)", "onDraftStorage(null)"],
+  ["src/lib/composerDraft.ts", "if (!locks) return section() !== false", "if (!locks) return false"],
+  ["src/lib/paneMove.ts", "underSendLock(`ovis:composer-draft:${before}`", "underSendLock(`ovis:composer-draft:${after}`"],
+  ["src/components/Composer.tsx", "return underSendLock(draftKey, () =>", "return withoutLock(draftKey, () =>"],
+  ["src/components/Composer.tsx", "result.then(settle)", "result.then(ended)"],
+  ["src/components/Composer.tsx", "composerDrafts.isAgentOnly(draftKey)", "false"],
+])("detects a modeled change in %s: %s", (file, before, after) => {
+  const source = read(file);
+  const changed = source.replace(before, after);
+  expect(changed).not.toBe(source);
+  expect(composerLeaseSlice(file, changed)).not.toBe(composerLeaseSlice(file, source));
+});
+
+it("ignores comments and receipt-id mechanics outside the model", () => {
+  const file = "src/lib/composerDraft.ts", source = read(file);
+  const changed = source.replace("120_000", "/* TTL */ 120_000").replace("const id = newReceiptId();", 'const id = "other";');
+  expect(composerLeaseSlice(file, changed)).toBe(composerLeaseSlice(file, source));
+});
+
+it("gives every TLC action a view label and every mutant one negative control", () => {
+  const dir = ".claude/skills/verify-composer-lease";
+  const model = read(`${dir}/ComposerLease.tla`);
+  const next = model.slice(model.indexOf("Next =="), model.indexOf("Spec =="));
+  const actions = [...next.matchAll(/\b([A-Z]\w*)\(/g)].map(hit => hit[1] ?? "");
+  expect(actions).toContain("Handoff");
+  for (const action of actions) expect(step(action)).not.toBeNull();
+  const controls = files(`${dir}/broken-*.cfg`).map(file => read(file).match(/Mutation = "(\w+)"/)?.[1]);
+  const mutations = [...model.matchAll(/Mutation [=#] "(\w+)"/g)].map(hit => hit[1]);
+  expect(controls.sort()).toEqual(mutations.sort());
+});
