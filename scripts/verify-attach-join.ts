@@ -8,9 +8,9 @@ export const pinPath = ".claude/skills/verify-attach-join/pins.json";
 const printer = ts.createPrinter({ removeComments: true, newLine: ts.NewLineKind.LineFeed });
 const owners: Record<string, readonly string[]> = {
   [registryFile]: ["attach", "ensureAttachment", "detach", "closeAttachment", "reconcileOutput", "sendOutput", "requestRepaint", "drivePty", "resizePty", "resize", "pty-ack"],
-  [processFile]: ["paneGrid", "terminalInfoFor", "spawnAttachment"],
+  [processFile]: ["MAX_REPLAY_BYTES", "paneGrid", "terminalInfoFor", "spawnAttachment"],
   "server/core/attach-batch.ts": ["AttachBatch"],
-  "server/herdr-core/attach-session.ts": ["winch"],
+  "server/herdr-core/attach-session.ts": ["ASK_DISPLAY", "FOCUS_ON", "CLEAR_HISTORY", "PAINT_END", "PAINT_ENDED", "CoreAttachSession.constructor", "winch"],
   "server/output-window.ts": ["ReplayBuffer", "OutputWindow"],
 };
 
@@ -19,11 +19,19 @@ const owners: Record<string, readonly string[]> = {
 export function slices(file: string, text: string): Record<string, string> {
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   const parts: Record<string, string[]> = {};
+  const print = (n: ts.Node) => printer.printNode(ts.EmitHint.Unspecified, n, sf);
   function visit(node: ts.Node) {
-    if (ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node) || ts.isMethodDeclaration(node)) {
+    if (ts.isVariableStatement(node) && ts.isSourceFile(node.parent)) {
+      for (const decl of node.declarationList.declarations) {
+        if (ts.isIdentifier(decl.name) && owners[file]?.includes(decl.name.text))
+          (parts[decl.name.text] ??= []).push(print(decl));
+      }
+    } else if (ts.isConstructorDeclaration(node) && ts.isClassDeclaration(node.parent)) {
+      const name = `${node.parent.name?.text}.constructor`;
+      if (owners[file]?.includes(name)) (parts[name] ??= []).push(print(node));
+    } else if (ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node) || ts.isMethodDeclaration(node)) {
       const name = node.name && (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) ? node.name.text : "";
       if (owners[file]?.includes(name)) {
-        const print = (n: ts.Node) => printer.printNode(ts.EmitHint.Unspecified, n, sf);
         const body = name === "spawnAttachment" && ts.isFunctionDeclaration(node) && node.body
           ? node.body.statements.map(s => ts.isIfStatement(s) && ts.isIdentifier(s.expression) && s.expression.text === "mirrored" && !s.elseStatement
             ? "if (mirrored) <mirror>" : print(s)).join("\n")

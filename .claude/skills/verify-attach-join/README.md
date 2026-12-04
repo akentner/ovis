@@ -23,12 +23,12 @@ do not contact a service. Connection state, frame encoding, ACK accounting, batc
 truncation and the PTY's data/exit handlers are production code. Mutants change the source
 string **before** compilation, not the observed result; a missing or ambiguous edit site fails.
 
-| Rule | Independent observation |
+| Rule | What the explorer checks |
 | --- | --- |
 | ReplayBeforeLive (ATT-3/4) | `^` and `~` each identify one input byte, absent from the handshake and replacement paint. At join, all eligible pre-join bytes must be in at most one replay and no live frame. Afterwards the viewer's bytes must be an ordered prefix, complete at quiescence while subscribed. An empty history needs no replay. Native startup bytes still held back from the old viewer aren't replay yet; hc's received bytes **must** flush into replay even when the old viewer hadn't received them before join. |
 | RecoveringBeforeReplay (ATT-7) | The old viewer saw a ready stream end. Until its next positive readiness, the newcomer's `output-recovering` frame must have a lower frame index than its replay. A current screen needs no such notice. |
 | TruncatedReplayRepainted (ATT-5) | X paints a unique title in row one; Y overwrites **only row two** until the replay is cut. B joins on the same grid, with no screen cached. Once ready and all fair timers have run, B must have received the title. A full first paint from a replacement also counts. The CLI fixture answers winch with the full screen; the hc channel never invents such an answer. |
-| OnePtyPerPane (ATT-17) | Count successful starts and overlapping live processes at the fake host/channel. A second start for the creation pair requires last-viewer detach. Two concurrent waiters on a throwing constructor must both reject, with no placeholder left, and an ordinary retry must create a live process. |
+| OnePtyPerPane (ATT-17) | Count starts and overlapping live processes at the fake host/channel. A second start for the creation pair requires last-viewer detach. Both waiters must see a constructor failure. The explorer also reads the registry's attachment map: the pane must be absent after failure and present after retry or successful creation with a surviving viewer. |
 | OnlyDriverResizes (ATT-18) | Observe the **actual** spawn and resize grids: A asks for 80×24, B for 32×12, the pane is 90×25, an explicit resize is 66×33. An observer or keep-size attach must not adopt B's viewport. A watch resize never reaches the PTY. `keep_size` is not a permanent role: an explicit interact-mode resize claims the grid, even while lookup is pending. |
 
 ## Bounds and scheduling
