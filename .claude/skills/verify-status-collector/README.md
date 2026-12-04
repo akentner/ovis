@@ -71,7 +71,7 @@ the downstream push policy. No assumption that a pending event arrives before re
 
 ## Measured runs
 
-Local `dori heavy collector-<run>` runs, Bun 1.4.4, collector at `f3a21b4b1f`.
+Local runs on the P620, one process each, Bun 1.4.4, collector at `f3a21b4b1f`.
 Bounds below are **initial panes / max status changes / max open-or-close / max status
 loss-or-refusal / max backstop fires**. Rest is `idle` except `backstop` (`done`).
 Executions count distinct terminal schedules, not distinct internal states; the excluded
@@ -94,9 +94,9 @@ elapsed search time and exclude the slot wait and process startup.
 
 ## Recheck or diagnose a break
 
-1. From the repo root, `export TMPDIR=$HOME/.cache/ovis-tmp/invariants/collector; mkdir -p "$TMPDIR"`.
+1. From the repo root, `export TMPDIR=$HOME/.cache/ovis-tmp/status-collector; mkdir -p "$TMPDIR"`.
    Set `check=.claude/skills/verify-status-collector/check.ts`. `bun "$check" --list` lists
-   names; run each with `dori heavy "collector-$run" -- bun "$check" "$run"`. With no name the
+   names; run each as its own process with `bun "$check" "$run"`. With no name the
    script runs them all sequentially. `WRONG` or a missing mutation site is a failure.
 2. Walk the printed path. For each packet, check the filter, FIFO, close/ACK and frame shape
    against `subscribeEvents` in `server/herdr/client.ts`. For a snapshot, find its request,

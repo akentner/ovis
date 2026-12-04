@@ -5,9 +5,10 @@ import { collectorPins, drift } from "./verify-status-collector.ts";
 
 const procedure = `Collector or wire code changed in the declarations below.
 1. Read the changed guards against .claude/skills/verify-status-collector/README.md. If the wire or scheduling contract changed, update the fake, bounds and mutations first.
-2. From the repo root, export TMPDIR=$HOME/.cache/ovis-tmp/invariants/collector; mkdir -p "$TMPDIR"
+2. From the repo root, export TMPDIR=$HOME/.cache/ovis-tmp/status-collector; mkdir -p "$TMPDIR"
    check=.claude/skills/verify-status-collector/check.ts
-   for run in $(bun "$check" --list); do dori heavy "collector-$run" -- bun "$check" "$run" || break; done
+   for run in $(bun "$check" --list); do bun "$check" "$run" || break; done
+   (each run is one process; growth, the longest, takes about seven minutes on a loaded P620)
 3. Read each path: real runs must hold unless documented as a finding; every broken-* must break its named rule. Investigate WRONG as described in the README. Do not weaken a check or just re-record.
 4. After verifying the runs, update their receipts and run bun scripts/verify-status-collector.ts --record; commit the new pins with the change.`;
 
