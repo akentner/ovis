@@ -78,10 +78,10 @@ async function loadWantedLanguage(): Promise<void> {
     if (wantedLanguage() === language) return;
   }
 }
-const languageReady = Promise.race([
-  loadWantedLanguage().catch(() => undefined),
-  new Promise<void>((resolve) => setTimeout(resolve, DICTIONARY_WAIT_MS)),
-]);
+const languageReady = new Promise<void>((resolve) => {
+  const cap = setTimeout(resolve, DICTIONARY_WAIT_MS);
+  void loadWantedLanguage().catch(() => undefined).then(() => { clearTimeout(cap); resolve(); });
+});
 
 // the hosted shell (app.ovis.sh) reaches its PC through the relay: it pairs or picks the PC first,
 // sets the transport, and only then mounts the app; the build a PC serves has no such meta and
