@@ -528,6 +528,12 @@ function usageKeys(value: unknown): string[] {
 }
 export const QUICK_REPLY_MAX_CHARS = 200;
 
+/** A reply past the bound is cut between characters: half of an emoji's surrogate pair alone is no text. */
+function boundedReply(reply: string): string {
+  const cut = reply.slice(0, QUICK_REPLY_MAX_CHARS);
+  return /[\ud800-\udbff]$/.test(cut) ? cut.slice(0, -1) : cut;
+}
+
 function voiceButton(value: unknown): VoiceButton {
   if (value === true) return "on";
   // a saved switch from before the three places: off was the switch's default, and Auto took its place (#559)
@@ -710,7 +716,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     alertDone: record["alertDone"] === "off" || record["alertDone"] === "long" || record["alertDone"] === "always" ? record["alertDone"] : DEFAULT_SETTINGS.alertDone,
     alertSound: typeof record["alertSound"] === "boolean" ? record["alertSound"] : DEFAULT_SETTINGS.alertSound,
     quickReplies: Array.isArray(record["quickReplies"])
-      ? record["quickReplies"].filter((reply): reply is string => typeof reply === "string").slice(0, QUICK_REPLIES_MAX).map((reply) => reply.slice(0, QUICK_REPLY_MAX_CHARS))
+      ? record["quickReplies"].filter((reply): reply is string => typeof reply === "string").slice(0, QUICK_REPLIES_MAX).map(boundedReply)
       : [...DEFAULT_SETTINGS.quickReplies],
     showQuickReplies: typeof record["showQuickReplies"] === "boolean" ? record["showQuickReplies"] : DEFAULT_SETTINGS.showQuickReplies,
     showUsage: typeof record["showUsage"] === "boolean" ? record["showUsage"] : DEFAULT_SETTINGS.showUsage,
