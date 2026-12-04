@@ -17,23 +17,25 @@ const slices = [
   [engine, "retirement", "MuxEngine.admit MuxEngine.dropQueue MuxEngine.dropAcceptance MuxEngine.reserve MuxEngine.release MuxEngine.cleanup MuxEngine.dispose MuxEngine.retire MuxEngine.reset"],
   [engine, "body", "HttpStream.constructor HttpStream.accept HttpStream.headers HttpStream.write HttpStream.end HttpStream.receiveData HttpStream.finishBody HttpStream.deliver HttpStream.stopRequest HttpStream.stopUpload HttpStream.failBody"],
   [engine, "socket", "WsStream.accept WsStream.send WsStream.receiveFragment WsStream.deliver WsStream.close WsStream.closeSent WsStream.receiveClose WsStream.finishClose WsStream.notify WsStream.fail MuxEngine.timer"],
-  // what the oracle reads (stats, senderIdle, live) and the accounting the pinned methods call into
-  [engine, "accounting", "MuxEngine.stats MuxEngine.senderIdle MuxEngine.openHttp MuxEngine.openWs MuxEngine.touch MuxEngine.retainMetadata MuxEngine.releaseMetadata MuxEngine.canQueue MuxEngine.releaseEntry"],
-  [engine, "stream", "MuxStream.constructor MuxStream.live MuxStream.reset MuxStream.fail WsStream.reject WsStream.closedByPeer WsStream.peerClosed WsStream.discardIncoming"],
+  // what the oracle reads (stats, senderIdle, active, failureCode, live) and what the pinned methods call into
+  [engine, "accounting", "MuxEngine.constructor MuxEngine.authenticate MuxEngine.active MuxEngine.failureCode MuxEngine.stats MuxEngine.senderIdle MuxEngine.refreshIdle MuxEngine.fail MuxEngine.oversizedMessage MuxEngine.openHttp MuxEngine.openWs MuxEngine.touch MuxEngine.retainMetadata MuxEngine.releaseMetadata MuxEngine.canQueue MuxEngine.releaseEntry Bucket.take"],
+  [engine, "stream", "MuxStream.constructor MuxStream.live MuxStream.reset MuxStream.fail HttpStream.fail HttpStream.cancelSource WsStream.onMessage WsStream.reject WsStream.closedByPeer WsStream.peerClosed WsStream.discardIncoming"],
 ] as const;
 
 const printer = ts.createPrinter({ removeComments: true, newLine: ts.NewLineKind.LineFeed });
-function declarations(file: string, source: string): Map<string, ts.Node> {
+/** Every declaration under a name: a getter and its setter (or overloads) are all pinned, not the last one read. */
+function declarations(file: string, source: string): Map<string, ts.Node[]> {
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
-  const nodes = new Map<string, ts.Node>();
+  const nodes = new Map<string, ts.Node[]>();
+  const add = (name: string, node: ts.Node): void => { nodes.set(name, [...nodes.get(name) ?? [], node]); };
   for (const stmt of sf.statements) {
     if (ts.isVariableStatement(stmt)) {
-      for (const decl of stmt.declarationList.declarations) nodes.set(decl.name.getText(sf), decl);
-    } else if (ts.isFunctionDeclaration(stmt) && stmt.name) nodes.set(stmt.name.text, stmt);
+      for (const decl of stmt.declarationList.declarations) add(decl.name.getText(sf), decl);
+    } else if (ts.isFunctionDeclaration(stmt) && stmt.name) add(stmt.name.text, stmt);
     else if (ts.isClassDeclaration(stmt) && stmt.name) {
       for (const member of stmt.members) {
         const name = ts.isConstructorDeclaration(member) ? "constructor" : member.name?.getText(sf);
-        if (name) nodes.set(`${stmt.name.text}.${name}`, member);
+        if (name) add(`${stmt.name.text}.${name}`, member);
       }
     }
   }
@@ -45,9 +47,9 @@ export function computePins(source = read): Record<string, string> {
   const pins: Record<string, string> = {};
   for (const [file, group, names] of slices) {
     const parts = names.split(" ").map(name => {
-      const node = files[file].get(name);
+      const found = files[file].get(name);
       // A removed method must trip the same pin test (with the procedure), not hash stale bytes.
-      return node ? printer.printNode(ts.EmitHint.Unspecified, node, node.getSourceFile()) : `<absent ${name}>`;
+      return found ? found.map(node => printer.printNode(ts.EmitHint.Unspecified, node, node.getSourceFile())).join("\n") : `<absent ${name}>`;
     });
     pins[`${file}#${group}`] = new Bun.CryptoHasher("sha256").update(parts.join("\n")).digest("hex");
   }
