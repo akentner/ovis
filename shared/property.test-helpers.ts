@@ -8,6 +8,7 @@
 import fc from "fast-check";
 
 export const PROPERTY_SEED = Number(process.env["FC_SEED"] ?? 20261204);
+if (!Number.isSafeInteger(PROPERTY_SEED)) throw new Error(`FC_SEED must be an integer, got ${process.env["FC_SEED"]}`);
 fc.configureGlobal({ seed: PROPERTY_SEED, numRuns: 200 });
 
 export { fc };

@@ -1,14 +1,9 @@
 import { expect, test } from "bun:test";
 import { fc } from "../shared/property.test-helpers.ts";
-import * as output from "./output-window.ts";
+import { ReplayBuffer } from "./output-window.ts";
 
 function replayText(chunks: readonly string[], limit: number): string {
-  // The old bridge kept the same late-join stream with a stateless tail function.
-  const legacy = "replayTail" in output ? output.replayTail : null;
-  if (typeof legacy === "function") {
-    return chunks.reduce<string>((tail, chunk) => legacy(tail, chunk, limit), "");
-  }
-  const replay = new output.ReplayBuffer(limit);
+  const replay = new ReplayBuffer(limit);
   for (const chunk of chunks) replay.append(chunk);
   return replay.text();
 }
