@@ -20,7 +20,8 @@ import { readerFromSearch, reloadWhenReaderChanges } from "./lib/fileReader.ts";
 import { pageSearch } from "./lib/pageQuery.ts";
 import { reloadRestoredAppPage } from "./lib/pageRestore.ts";
 import { bootRelayShell } from "./lib/relay/boot.ts";
-import { SettingsProvider } from "./lib/settings.ts";
+import { loadLanguage, resolveLanguage, type LanguageSetting } from "./lib/i18n.ts";
+import { loadSettings, SettingsProvider } from "./lib/settings.ts";
 import { shellMode } from "./lib/shellMode.ts";
 import { isReportableWindowError } from "./lib/uncaughtErrors.ts";
 import "./lib/viewport.ts";
@@ -64,5 +65,13 @@ function renderApp(): Root {
 // the hosted shell (app.ovis.sh) reaches its PC through the relay: it pairs or picks the PC first,
 // sets the transport, and only then mounts the app; the build a PC serves has no such meta and
 // mounts the app as before
-if (shellMode() === "relay") bootRelayShell(mount, renderApp);
-else renderApp();
+function start(): void {
+  if (shellMode() === "relay") bootRelayShell(mount, renderApp);
+  else renderApp();
+}
+
+// the first frame is in the page's language: its dictionary (one chunk) comes before it, and the page
+// starts in English when that chunk cannot be fetched
+let language: LanguageSetting;
+try { language = loadSettings().language; } catch { language = "system"; }
+void loadLanguage(resolveLanguage(language)).catch(() => undefined).then(start);
