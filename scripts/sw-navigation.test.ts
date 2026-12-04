@@ -11,7 +11,7 @@ const SCOPE = `${ORIGIN}/s/${SERVER_ID}/`;
 
 type Store = Map<string, Response>;
 
-function worker(options: { shell: boolean; build: string; caches?: Record<string, Record<string, string>>; network: Record<string, string>; keptAt?: Date; offline?: boolean; brokenCaches?: boolean }) {
+function worker(options: { shell: boolean; build: string; caches?: Record<string, Record<string, string>>; network: Record<string, string>; keptAt?: Date; offline?: boolean; brokenCaches?: boolean; scope?: string }) {
   const stores = new Map<string, Store>();
   const key = (request: Request | string) => new URL(typeof request === "string" ? request : request.url, ORIGIN).href;
   const page = (body: string, date = new Date()) => new Response(body, { headers: { "content-type": "text/html", date: date.toUTCString() } });
@@ -47,7 +47,7 @@ function worker(options: { shell: boolean; build: string; caches?: Record<string
     if (options.offline) throw new TypeError("Failed to fetch");
     const body = options.network[url.pathname];
     if (body === undefined) return new Response("", { status: 404 });
-    const response = url.pathname.startsWith("/assets/") ? file(body) : page(body);
+    const response = url.pathname.includes("/assets/") ? file(body) : page(body);
     Object.defineProperty(response, "type", { value: "basic" });
     return response;
   };
@@ -55,7 +55,7 @@ function worker(options: { shell: boolean; build: string; caches?: Record<string
   const self = {
     addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener),
     location: new URL("/sw.js", ORIGIN),
-    registration: { scope: SCOPE },
+    registration: { scope: options.scope ?? SCOPE },
     clients: { claim: async () => undefined },
     skipWaiting: () => undefined,
   };
@@ -138,6 +138,18 @@ describe("service worker navigations", () => {
       network: { [new URL(SCOPE).pathname]: NEW_SHELL, "/assets/index-new.js": "new" },
     });
     expect(await sw.navigate()).toBe(NEW_SHELL);
+  });
+
+  it("keeps a shell served under a proxy prefix at the prefix, with the files its relative URLs name", async () => {
+    const prefixed = `${ORIGIN}/api/hassio_ingress/tok/`;
+    const shell = '<base href="/api/hassio_ingress/tok/"><script type="module" src="./assets/index-new.js"></script>';
+    const sw = worker({ shell: false, build: "0000000000aa", scope: prefixed, network: { "/api/hassio_ingress/tok/": shell, "/api/hassio_ingress/tok/assets/index-new.js": "new" } });
+    expect(await sw.navigate(prefixed)).toBe(shell);
+    const kept = sw.stores.get("ovis-v5-mono-0000000000aa");
+    expect(kept?.has(prefixed)).toBe(true);
+    expect(kept?.has(`${prefixed}assets/index-new.js`)).toBe(true);
+    // a route of the server is never this worker's
+    expect(await sw.navigate(`${prefixed}api/health`)).toBe("(left to the network)");
   });
 
   it("asks the network when the hosted shell kept no shell yet", async () => {
