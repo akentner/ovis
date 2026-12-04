@@ -16,8 +16,7 @@ test("version-like output is not an installed CLI version when the probe exits u
     await fc.assert(fc.asyncProperty(fc.nat(99), fc.nat(99), fc.integer({ min: 1, max: 255 }), async (major, minor, exitCode) => {
       const stdout = `claude ${major}.${minor}.1`;
       const stderr = `cannot run target v${major + 1}.${minor}.1`;
-      // Supply both historical and current shapes at the subprocess boundary, without executing a binary.
-      const run = async () => ({ stdout, stderr, output: `${stdout}\n${stderr}`, exitCode, timedOut: false });
+      const run = async () => ({ stdout, stderr, exitCode, timedOut: false });
       const detector = new AgentDetector({ locate: async () => binary, run, home: root, now: () => 1000 });
       expect(await detector.state(entry, "linux")).toMatchObject({ installed: true, version: null, version_error: "failed" });
     }));

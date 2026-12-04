@@ -48,10 +48,8 @@ test("clock offsets never make an older identical turn claim a different device'
     const own = turn("user", "repeat", base + 12_800);
     const read = (turns: readonly ConversationTurn[], onPC: number, onClient: number) => {
       const serverTime = stamp(base + onPC);
-      waiting.observeWaitingClock?.(key, serverTime, onClient, base + onClient + skew);
-      // The historical implementation passed the PC's timestamp with the transcript in one call.
-      if (typeof waiting.observeWaitingClock === "function") waiting.settleWaitingSends(key, turns, base + onClient + skew, true);
-      else Reflect.apply(waiting.settleWaitingSends, undefined, [key, turns, base + onClient + skew, true, serverTime]);
+      waiting.observeWaitingClock(key, serverTime, onClient, base + onClient + skew);
+      waiting.settleWaitingSends(key, turns, base + onClient + skew, true);
     };
     const send = base + 12_500 + skew;
     try {
