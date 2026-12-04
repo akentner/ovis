@@ -13,7 +13,7 @@ function replayText(chunks: readonly string[], limit: number): string {
   return replay.text();
 }
 
-test("late joiner receives the last switch for each mouse mode in the order they took effect (#d56fb59501)", () => {
+test("late joiner receives the last switch for each mouse mode in the order they took effect (commit d56fb59501)", () => {
   const modes = fc.constantFrom(1000, 1002, 1003, 1006, 1016);
   const switches = fc.array(fc.tuple(modes, fc.boolean()), { minLength: 1, maxLength: 20 });
   fc.assert(fc.property(switches, fc.integer({ min: 6, max: 30 }), (steps, limit) => {

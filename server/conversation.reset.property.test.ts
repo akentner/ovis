@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fc } from "../shared/property.test-helpers.ts";
 import { forgetTranscriptState, transcriptPage } from "./conversation.ts";
 
-test("the visible transcript after context reset depends only on records after the last reset (#41417d7b57)", () => {
+test("the visible transcript after context reset depends only on records after the last reset (commit 41417d7b57)", () => {
   const root = process.env["TMPDIR"];
   if (!root) throw new Error("Set TMPDIR for the isolated transcript fixture");
   const dir = mkdtempSync(join(root, "ovis-property-transcript-"));
