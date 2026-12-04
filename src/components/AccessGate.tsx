@@ -8,6 +8,7 @@ import type { AccessRefusal } from "../../shared/protocol.ts";
 import { useT } from "../lib/i18n.ts";
 import { changePc, inNativeApp } from "../lib/nativeApp.ts";
 import { userErrorMessage, type UserError } from "../lib/userError.ts";
+import { withBase } from "../lib/basePath.ts";
 
 
 export interface AccessGateProps {
@@ -41,7 +42,7 @@ function LockedGate() {
   return (
     <main className="access-gate-screen">
       <div className="access-gate">
-        <img src="/icons/icon-192.png?v=mono1" alt="" width="44" height="44" className="access-gate-mark" />
+        <img src={withBase("/icons/icon-192.png?v=mono1")} alt="" width="44" height="44" className="access-gate-mark" />
         <p className="access-gate-copy" role="status">{t("This PC is not ready to connect.")}</p>
       </div>
     </main>
@@ -110,7 +111,7 @@ function PairingGate({ reason, initialCode, consumePairCode, pairingUnconfirmed,
   return (
     <main className="access-gate-screen">
       <div className="access-gate" data-testid="token-gate">
-        <img src="/icons/icon-192.png?v=mono1" alt="" width="44" height="44" className="access-gate-mark" />
+        <img src={withBase("/icons/icon-192.png?v=mono1")} alt="" width="44" height="44" className="access-gate-mark" />
         <h1 id="access-gate-title" className="access-gate-title">
           {t(reason === "token_required" ? "Unlock" : "Pair this device")}
         </h1>

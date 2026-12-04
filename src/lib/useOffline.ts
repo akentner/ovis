@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { accountServiceOf } from "./account/service.ts";
+import { withBase } from "./basePath.ts";
 import { inNativeApp } from "./nativeApp.ts";
 
 /**
@@ -34,7 +35,7 @@ function askAddress(): string | null {
   if (typeof document === "undefined") return null;
   const service = accountServiceOf(document);
   if (service !== null) return `${service}/v1/providers`;
-  return inNativeApp() ? null : new URL("/api/health", window.location.origin).href;
+  return inNativeApp() ? null : new URL(withBase("/api/health"), window.location.origin).href;
 }
 
 /** how long an ask waits for an answer before it counts as no answer */

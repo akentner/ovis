@@ -1,5 +1,6 @@
 import { noteLocalCatalogPlatform } from "./localPlatform.ts";
 import { apiFetch } from "./api-request-id.ts";
+import { withBase } from "./basePath.ts";
 import { CompactAgentsError, expandMachine, type WireMachine } from "../../shared/compact-agents.ts";
 import { parsePreferencesConflict, type PreferencesConflict, type PreferencesPut, type SharedPreferences } from "../../shared/preferences.ts";
 import type { AlertWebhookSave, AlertWebhookView } from "../../shared/alert-webhook.ts";
@@ -149,7 +150,7 @@ export async function sendUsageLoginCode(request: UsageLoginCode): Promise<void>
 /** A handoff must see a failure rather than start beside it. */
 export async function cancelUsageLogin(login: string): Promise<void> {
   const url = "/api/usage/login/cancel";
-  const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json", "x-herdr-machine": "1" }, body: JSON.stringify({ login }), keepalive: true });
+  const response = await fetch(withBase(url), { method: "POST", headers: { "content-type": "application/json", "x-herdr-machine": "1" }, body: JSON.stringify({ login }), keepalive: true });
   if (!response.ok) throw await errorFrom(url, response);
 }
 
