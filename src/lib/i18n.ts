@@ -8,27 +8,16 @@
  */
 import { useMemo } from "react";
 import { DICTIONARIES } from "./i18n/dictionaries.ts";
+import type { Language, LanguageSetting } from "./i18n/language.ts";
 import { useSettings } from "./settings.ts";
 
 export { languageLoaded, loadLanguage } from "./i18n/dictionaries.ts";
-
-export const LANGUAGE_SETTINGS = ["system", "en", "zh", "ja", "ko"] as const;
-export type LanguageSetting = (typeof LANGUAGE_SETTINGS)[number];
-export type Language = Exclude<LanguageSetting, "system">;
+export { LANGUAGE_SETTINGS, resolveLanguage, type Language, type LanguageSetting } from "./i18n/language.ts";
 
 export const LANGUAGE_NAMES: Record<LanguageSetting, string> = { system: "System", en: "English", ko: "한국어", ja: "日本語", zh: "简体中文" };
 
 export const LOCALE_TAGS: Record<Language, string> = { en: "en-US", ko: "ko-KR", ja: "ja-JP", zh: "zh-CN" };
 
-
-export function resolveLanguage(setting: LanguageSetting, languages: readonly string[] = typeof navigator !== "undefined" ? navigator.languages : []): Language {
-  if (setting !== "system") return setting;
-  for (const tag of languages) {
-    const match = /^(en|ko|ja|zh)\b/i.exec(tag);
-    if (match) return match[1]!.toLowerCase() as Language;
-  }
-  return "en";
-}
 
 let current: Language = "en";
 

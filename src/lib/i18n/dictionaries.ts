@@ -1,4 +1,4 @@
-import type { Language } from "../i18n.ts";
+import type { Language } from "./language.ts";
 
 /**
  * The dictionaries a page has loaded (lib/i18n.ts reads them). Each language's comes on demand, so a page carries only
