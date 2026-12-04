@@ -96,7 +96,7 @@ elapsed search time and exclude the slot wait and process startup.
 
 1. From the repo root, `export TMPDIR=$HOME/.cache/ovis-tmp/status-collector; mkdir -p "$TMPDIR"`.
    Set `check=.claude/skills/verify-status-collector/check.ts`. `bun "$check" --list` lists
-   names; run each as its own process with `bun "$check" "$run"`. With no name the
+   names; run each as its own process with `bun "$check" <name>` (e.g. `bun "$check" tiny`). With no name the
    script runs them all sequentially. `WRONG` or a missing mutation site is a failure.
 2. Walk the printed path. For each packet, check the filter, FIFO, close/ACK and frame shape
    against `subscribeEvents` in `server/herdr/client.ts`. For a snapshot, find its request,
