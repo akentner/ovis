@@ -12,7 +12,7 @@ async function fixture(check: (serve: (path: string, encoding?: string | null) =
   const root = mkdtempSync(join(tmpdir(), "herdr-static-encoding-"));
   mkdirSync(join(root, "server")); mkdirSync(join(root, "shared")); mkdirSync(join(root, "dist", "assets"), { recursive: true });
   const body = 'console.log("synthetic static file");\n';
-  for (const file of ["static.ts", "entries.ts"]) writeFileSync(join(root, "server", file), readFileSync(join(import.meta.dir, file)));
+  for (const file of ["static.ts", "entries.ts", "base-path.ts"]) writeFileSync(join(root, "server", file), readFileSync(join(import.meta.dir, file)));
   for (const file of ["web-policy.ts", "render-host.ts"]) writeFileSync(join(root, "shared", file), readFileSync(join(import.meta.dir, "..", "shared", file)));
   writeFileSync(join(root, "dist", "index.html"), "<html>fixture shell</html>");
   writeFileSync(join(root, "dist", "sw.js"), body);

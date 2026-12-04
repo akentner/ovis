@@ -11,6 +11,7 @@ import { join, normalize } from "node:path";
 import { accountServiceOrigin, CSP_DIRECTIVES, DEFAULT_ACCOUNT_SERVICE, IMMUTABLE_CACHE, pagePolicy, REVALIDATE, shellContentSecurityPolicy } from "../shared/web-policy.ts";
 import { RENDER_HOST_HTML, RENDER_HOST_PATH } from "../shared/render-host.ts";
 import { ASSETS } from "./entries.ts";
+import { baseManifest, baseShell } from "./base-path.ts";
 
 export { accountServiceOrigin, DEFAULT_ACCOUNT_SERVICE, IMMUTABLE_CACHE, REVALIDATE, shellContentSecurityPolicy };
 
@@ -118,17 +119,17 @@ export function renameManifest(manifest: string, name: string): string {
  * in the browser can find the installed copy of the same origin. The origin differs per PC and
  * per proxy, so it is added per request, never written into public/manifest.webmanifest.
  */
-export function relateManifest(text: string, origin: string): string {
-  return JSON.stringify({ ...JSON.parse(text), related_applications: [{ platform: "webapp", id: `${origin}/` }] }, null, 2);
+export function relateManifest(text: string, origin: string, base = "/"): string {
+  return JSON.stringify({ ...JSON.parse(text), related_applications: [{ platform: "webapp", id: `${origin}${base}` }] }, null, 2);
 }
 
-export function manifestBody(text: string, origin: string): string {
+export function manifestBody(text: string, origin: string, base = "/"): string {
   const name = appName();
-  const parsed = JSON.parse(text) as Record<string, unknown>;
+  const parsed = JSON.parse(baseManifest(text, base)) as Record<string, unknown>;
   return JSON.stringify({
     ...parsed,
     ...(name ? { name, short_name: name } : {}),
-    related_applications: [{ platform: "webapp", id: `${origin}/` }],
+    related_applications: [{ platform: "webapp", id: `${origin}${base}` }],
   }, null, 2);
 }
 
@@ -161,10 +162,10 @@ export function accountShell(html: string): string {
   return origin === null ? html : html.replace("</head>", `<meta name="ovis-pc-account-service" content="${origin}" />\n</head>`);
 }
 
-async function body(file: BunFile, kind: "manifest" | "shell" | null, origin?: string): Promise<BunFile | string> {
-  if (kind === "manifest" && origin !== undefined) return manifestBody(await file.text(), origin);
+async function body(file: BunFile, kind: "manifest" | "shell" | null, origin?: string, base = "/"): Promise<BunFile | string> {
+  if (kind === "manifest" && origin !== undefined) return manifestBody(await file.text(), origin, base);
   const name = appName();
-  if (kind === "shell") return accountShell(name ? renameShell(await file.text(), name) : await file.text());
+  if (kind === "shell") return baseShell(accountShell(name ? renameShell(await file.text(), name) : await file.text()), base);
   if (!name || !kind) return file;
   return renameManifest(await file.text(), name);
 }
@@ -189,7 +190,8 @@ async function isRegularFile(file: BunFile): Promise<boolean> {
   }
 }
 
-export async function serveStatic(pathname: string, acceptEncoding?: string | null, origin?: string): Promise<Response> {
+/** `base`: the prefix a proxy serves the app under (server/base-path.ts); `pathname` arrives without it. */
+export async function serveStatic(pathname: string, acceptEncoding?: string | null, origin?: string, base = "/"): Promise<Response> {
   // the desktop app's window draws an agent's page from another PC of the account in this render host, under the page's
   // own sandboxed policy (always enforced: it is what keeps the page's scripts away from the app), as app.ovis.sh does
   if (RENDER_HOST_PATH.test(pathname)) {
@@ -225,7 +227,7 @@ export async function serveStatic(pathname: string, acceptEncoding?: string | nu
       }
     } else if (await isRegularFile(file)) {
       const kind = pathname === "/manifest.webmanifest" ? "manifest" : candidate === indexPath ? "shell" : null;
-      return new Response(await body(file, kind, origin), {
+      return new Response(await body(file, kind, origin, base), {
         headers: { "content-type": contentTypeFor(candidate), "cache-control": cacheControlFor(pathname), ...cspHeader(origin) },
       });
     }
@@ -235,7 +237,7 @@ export async function serveStatic(pathname: string, acceptEncoding?: string | nu
   if (pathname.startsWith("/assets/") || pathname.startsWith("/icons/")) {
     return new Response(null, { status: 404, headers: { "cache-control": REVALIDATE, ...cspHeader() } });
   }
-  return new Response(await body(Bun.file(indexPath), "shell"), {
+  return new Response(await body(Bun.file(indexPath), "shell", undefined, base), {
     // a sign-in's return carries its code in the address (src/lib/account/ownWindow.ts): no cache keeps that page
     headers: { "content-type": "text/html; charset=utf-8", "cache-control": pathname === "/callback" ? "no-store" : REVALIDATE, ...cspHeader(origin) },
   });
