@@ -1,4 +1,5 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startStatusCollector } from "../../../server/collector.ts";
 import { FakeHerdr, type Bounds } from "./herdr.ts";
@@ -18,7 +19,8 @@ export async function withCollector<T>(variant: Rule | undefined, run: (start: t
   const source = readFileSync(join(server, "collector.ts"), "utf8");
   const [from, to] = edits[variant];
   if (source.split(from).length !== 2) throw new Error(`${variant}: expected one mutation site in server/collector.ts; review the guard`);
-  const dir = mkdtempSync(join(import.meta.dir, ".mutant-"));
+  mkdirSync(tmpdir(), { recursive: true });
+  const dir = mkdtempSync(join(tmpdir(), "verify-status-collector-"));
   try {
     const file = join(dir, "collector.ts");
     writeFileSync(file, source.replace(from, to).replace(/from "(\.\.?\/[^"]+)"/g,
