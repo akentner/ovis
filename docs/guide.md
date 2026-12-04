@@ -930,6 +930,17 @@ The `map` block goes in the `http` section. `proxy_read_timeout` keeps an idle t
 
 Both examples drop a `Tailscale-User-Login` header a visitor sends. That header is how `tailscale serve` names your own login, and on a PC that runs Tailscale the server trusts it from any proxy on this PC, so a public proxy must not pass a visitor's copy on. With a token set the server asks for the token whatever that header says, so a proxy that does pass it on gives a visitor nothing.
 
+**Under a path.** To serve Ovis under a path of a shared host (`https://example.com/ovis/`, or Home Assistant's ingress at `/api/hassio_ingress/<token>/`), have the proxy strip the path and tell the server what it was: set `OVIS_BASE_PATH=/ovis/`, or send `X-Forwarded-Prefix: /ovis` (Home Assistant sends `X-Ingress-Path`) so one server can sit under a path that varies. The server then puts `<base href>` in the page, moves the manifest's URLs and every cookie's `Path` under the prefix, and the client and its service worker address `/api/…` and `/ws` below it. A header value is used only when it is plain path segments (letters, digits, `.`, `_`, `~`, `-`); `OVIS_BASE_PATH` wins over a header. The server never sees the prefix in a request: a proxy that does not strip it gets `404`s.
+
+```nginx
+    location /ovis/ {
+        proxy_pass http://127.0.0.1:7317/;   # the trailing slash strips /ovis/
+        # …the same proxy_set_header and proxy_read_timeout lines as above
+        proxy_set_header X-Forwarded-Prefix /ovis;
+    }
+```
+
+
 **If the proxy already signs people in** (basic auth, Authelia, oauth2-proxy and the like), let it hand the app the token, so nobody signs in twice and Settings stops warning that this address is open. Set `OVIS_TOKEN`, then have the proxy send it on every request it lets through, the terminal's `/ws` connection included. In Caddy, inside `reverse_proxy`:
 
 ```caddyfile
@@ -1242,6 +1253,7 @@ Each `OVIS_*` variable was called `HERDR_WEB_*` before Ovis took its name (`OVIS
 | `OVIS_RUNTIME` | chosen | `herdr-core` shows the terminals of [herdr-core](https://herdr.dev/core) (`hc`), the core the Herdr desktop app runs on, instead of herdr's TUI server. Unset, the runtime chosen in Settings, else what the PC has, decides; set, it wins and Settings cannot switch: see [Herdr app terminals](#herdr-app-terminals) |
 | `OVIS_HC_BIN` | found | hc executable used with `OVIS_RUNTIME=herdr-core`, and the only one tried when set: the server runs it as its one `hc connect`, which also carries the live terminals. One whose `--version` does not say `hc …` stops the server with a message that names it, and no other hc is run in its place (see [Herdr app terminals](#herdr-app-terminals)). `HC_SESSION` and `HC_SOCKET` pick the core as for any hc command |
 | `OVIS_SSH` | `ssh` (Git for Windows' on Windows) | OpenSSH client for [remote PCs](#remote-pcs-over-ssh); the `sftp` and `ssh-keygen` beside it are used too |
+| `OVIS_BASE_PATH` | unset (`/`) | The path a reverse proxy serves Ovis under, such as `/ovis/`; the proxy strips it (see [Under a path](#behind-a-reverse-proxy)). Without it the server also takes the prefix from `X-Ingress-Path` or `X-Forwarded-Prefix`. |
 | `OVIS_APP_NAME` | unset (`Ovis`) | The name the installed app has on a phone or computer, for example the PC's name. Each PC installs as an app of its own, and without it they are all called `Ovis`. An app already installed takes the new name when the browser next updates it, usually within a day or two, without a reinstall. Keep it short: a home screen cuts a long label |
 | `OVIS_PASTE_DIR` | `<pane cwd>/.ovis` | Where pasted and attached files are saved: an absolute path or `~/…`. Set it to keep them out of your projects; an agent may then ask before reading one. It covers the panes of this server's PC; a remote PC keeps the default |
 | `OVIS_MEDIA_ROOTS` | unset | Folders besides its own that a rendered HTML page may play a video or sound from, through a symlink beside it or a `../` link: absolute paths separated by `:` (`;` on Windows), for example a network share where recordings are kept. Any page can then find out which files exist there. Unset, a page plays its large videos only from its own folder, so a page that came with its own symlinks cannot find out which of this PC's files exist. A large video plays from an address made for that render: it works only from the device's network address that opened the page, for 30 minutes (reload the page after that), and stops when that device is revoked or signs out. The page's own script can read that address and share it, so for those 30 minutes anyone behind the same network address can play that file too. On a Mac, every folder from the one named here down to the file must belong to the user Ovis runs as and be writable by no group or other user, or nothing in it plays |
