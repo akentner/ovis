@@ -5,9 +5,11 @@ import { composerLeaseSlice, drift } from "./verify-composer-lease.ts";
 
 const procedure = `Composer send-lease code changed. Before recording new pins:
 1. Walk the changed declarations and their callers against .claude/skills/verify-composer-lease/ComposerLease.tla.
-   Update affected actions, bounds and view.ts. Do not treat two localStorage operations as one transaction.
-2. Copy the skill folder outside the checkout. From the copy, run every configuration:
-   for cfg in *.cfg; do java -cp "$TLA2TOOLS_JAR" tlc2.TLC -workers 8 -config "$cfg" -metadir "meta-\${cfg%.cfg}" ComposerLease.tla > "\${cfg%.cfg}.log" 2>&1; done
+   Update affected actions, bounds and view.ts. A synchronous task reads one ordered prefix; do not split its reads into steps.
+2. From the repo root, set TLA2TOOLS_JAR to the absolute jar path. Copy the skill outside the checkout and run every config:
+   export TMPDIR="$HOME/.cache/ovis-tmp/composer-lease"
+   mkdir -p "$TMPDIR" && dir=$(mktemp -d "$TMPDIR/tlc-XXXXXX") && cp -R .claude/skills/verify-composer-lease/. "$dir/" && cd "$dir"
+   for cfg in *.cfg; do java -Djava.io.tmpdir="$TMPDIR" -cp "$TLA2TOOLS_JAR" tlc2.TLC -workers 8 -config "$cfg" -metadir "meta-\${cfg%.cfg}" ComposerLease.tla > "\${cfg%.cfg}.log" 2>&1; done
 3. ComposerLease.cfg and passing-* must exhaust. Each finding-* and broken-* must violate its named rule.
    Compare with README.md and validate new traces against the actual code. When a finding is fixed,
    restore its timing to the main run; do not weaken an invariant or simply record new pins.
@@ -37,9 +39,14 @@ it.each([
   expect(composerLeaseSlice(file, changed)).not.toBe(composerLeaseSlice(file, source));
 });
 
-it("ignores comments and receipt-id mechanics outside the model", () => {
+it.each([
+  ["120_000", "/* TTL */ 120_000"],
+  ["const id = newReceiptId();", 'const id = "other";'],
+])("ignores unmodeled edits to %s", (before, after) => {
   const file = "src/lib/composerDraft.ts", source = read(file);
-  const changed = source.replace("120_000", "/* TTL */ 120_000").replace("const id = newReceiptId();", 'const id = "other";');
+  expect(source).toContain(before);
+  const changed = source.replace(before, after);
+  expect(changed).not.toBe(source);
   expect(composerLeaseSlice(file, changed)).toBe(composerLeaseSlice(file, source));
 });
 

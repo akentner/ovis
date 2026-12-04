@@ -1,199 +1,145 @@
 ---------------------------- MODULE ComposerLease ----------------------------
 EXTENDS Naturals, Sequences
 CONSTANTS LockModes, Cases, AllowExpiry, Interleavings, Mutation
-VARIABLES locked, scenario, text, mark, lease, lock, tab, events, move, edit,
-          handed, lostEdit, unrestricted
-vars == <<locked, scenario, text, mark, lease, lock, tab, events, move, edit,
-          handed, lostEdit, unrestricted>>
+VARIABLES locked, scenario, history, seen, fence, notified, tab, moved, edit,
+          lostEdit, unrestricted
+vars == <<locked, scenario, history, seen, fence, notified, tab, moved, edit,
+          lostEdit, unrestricted>>
 Tabs == {1, 2}
-Other(t) == 3-t
 Keys == {"old", "new"}
+Other(t) == 3-t
 Original == <<1>>
-\* 2 is a newly typed copy of character 1. Only the oracle distinguishes them.
+\* Token 2 is a new occurrence of the SAME character as 1 (only the oracle distinguishes them).
 Prefix(v) == v # <<>> /\ Head(v) \in {1, 2}
 Chars(v) == {v[i] : i \in 1..Len(v)}
 Quoted == scenario = "quote"
 Movable == scenario \in {"move", "quote"}
-EditCase == scenario \in {"append", "retype", "edit"}
-\* Workload bounds, not changes to the store. The findings opt back into
-\* timings left out of the main run; the invariant oracles never consult them.
-CanEdit(t) == "editDuringAck" \in Interleavings \/ tab[Other(t)].pc # "writeAck"
-Idle(t) == tab[t].pc \in {"idle", "wait", "done"}
-Free(k) == lock[k] = 0
-Keep == UNCHANGED <<locked, scenario>>
-Take(t,k) == Keep /\ lock' = [lock EXCEPT ![k] = IF locked THEN t ELSE 0]
-Release(k) == Keep /\ lock' = [lock EXCEPT ![k] = 0]
-Notice(t,k) == Keep /\ events' = events \cup {<<Other(t), k>>}
-PC(t,p) == Keep /\ tab' = [tab EXCEPT ![t].pc = p]
-LeaseOK(k) == lease[k] = 0 \/ Mutation = "ignoreLease"
+Fixed == UNCHANGED <<locked, scenario>>
 
+\* Each whole task chooses ONE view. history records storage writes in commit order,
+\* including intermediate prefixes; a prefix is data for future reads, NOT a Next step.
+Row(t,k,d) == [by |-> t, event |-> k, db |-> d]
+Top == Len(history)
+Latest == history[Top].db
+View(i) == history[i].db
+Views(t) == seen[t]..Top
+LockViews(t,k) == {i \in Views(t) : ~locked \/ i >= fence[k]}
+Publish(t,rows) ==
+  /\ history' = history \o rows
+  /\ seen' = [seen EXCEPT ![t] = Top + Len(rows)]
+Release(k) == fence' = IF locked THEN [fence EXCEPT ![k] = Len(history')] ELSE fence
+Busy(d,k) == IF d.lease[k] = 0 THEN FALSE ELSE tab[d.lease[k]].pc # "gone"
+Adopt(t,d,k) == IF d.text[k] = <<>> THEN tab[t].local \ {k}
+                ELSE tab[t].local \cup (d.mark \cap {k})
+Handed == {t \in Tabs : tab[t].pc # "idle"}
+
+\* A persisted draft (ComposerDraftStore.set/restorePending) already read in each tab.
 Init ==
   /\ locked \in LockModes /\ scenario \in Cases
-  /\ text \in {[k \in Keys |-> IF k = "old" THEN Original ELSE <<>>],
-                [k \in Keys |-> IF k = "old" THEN Original ELSE <<4>>]}
-  /\ mark = IF Quoted THEN {"old"} ELSE {}
-  /\ lease = [k \in Keys |-> 0] /\ lock = lease
-  /\ tab = [t \in Tabs |-> [pc |-> "idle", k |-> "old", local |-> mark,
-                             edited |-> FALSE, result |-> <<>>]]
-  /\ events = {} /\ move = "ready" /\ edit = 0 /\ handed = {}
-  /\ lostEdit = FALSE /\ unrestricted = FALSE
+  /\ \E dest \in {<<>>, <<4>>} :
+       history = <<Row(0,"",[text |-> [k \in Keys |-> IF k = "old" THEN Original ELSE dest],
+                             lease |-> [k \in Keys |-> 0], mark |-> IF Quoted THEN {"old"} ELSE {}])>>
+  /\ seen = [t \in Tabs |-> 1] /\ notified = seen /\ fence = [k \in Keys |-> 1]
+  /\ tab = [t \in Tabs |-> [pc |-> "idle", k |-> "", edited |-> FALSE, local |-> Latest.mark]]
+  /\ moved = FALSE /\ edit = 0 /\ lostEdit = FALSE /\ unrestricted = FALSE
 
-\* Composer.send -> underSendLock -> claim: check the lease BEFORE refreshing.
-\* Refused attempts have no handoff; an idle tab can try again later.
-StartClaim(t,k) ==
-  /\ tab[t].pc = "idle" /\ Free(k) /\ LeaseOK(k)
-  /\ k = "old" \/ Movable
-  /\ Take(t,k) /\ tab' = [tab EXCEPT ![t].k = k, ![t].pc = "read"]
-  /\ UNCHANGED <<text, mark, lease, events, move, edit, handed, lostEdit, unrestricted>>
-
-\* refresh/read: the successful send in this finite workload names Original.
-\* Text and adoption of a persisted mark are separate storage observations.
-ReadClaim(t) ==
-  LET k == tab[t].k IN
-  /\ tab[t].pc = "read"
-  /\ IF text[k] = Original THEN PC(t,"adopt") /\ UNCHANGED lock
-     ELSE PC(t,"idle") /\ Release(k)
-  /\ UNCHANGED <<text, mark, lease, events, move, edit, handed, lostEdit, unrestricted>>
-Adopt(t) ==
-  LET k == tab[t].k IN
-  /\ Keep /\ tab[t].pc = "adopt"
-  /\ tab' = [tab EXCEPT ![t].local = @ \cup ({k} \cap mark), ![t].pc = "check"]
-  /\ UNCHANGED <<text, mark, lease, lock, events, move, edit, handed, lostEdit, unrestricted>>
-
-\* begin checks again. Its following setItem is NOT a compare-and-swap.
-CheckLease(t) ==
-  LET k == tab[t].k IN
-  /\ tab[t].pc = "check"
-  /\ IF LeaseOK(k) THEN PC(t,"publish") /\ UNCHANGED lock
-     ELSE PC(t,"idle") /\ Release(k)
-  /\ UNCHANGED <<text, mark, lease, events, move, edit, handed, lostEdit, unrestricted>>
-Publish(t) ==
-  LET k == tab[t].k IN
-  /\ tab[t].pc = "publish" /\ lease' = [lease EXCEPT ![k] = t]
-  /\ PC(t,"send") /\ Notice(t,k)
-  /\ UNCHANGED <<text, mark, lock, move, edit, handed, lostEdit, unrestricted>>
-Handoff(t) ==
-  LET k == tab[t].k
-      agentOnly == k \in (tab[t].local \cup mark) /\ Mutation # "omitRestriction"
+\* Composer.send -> underSendLock -> claim/refresh/begin -> isAgentOnly/onSend.
+\* Both lease checks, text/mark reads, lease publication and handoff are one callback.
+Handoff(t,k) == \E i \in LockViews(t,k) :
+  LET d == View(i)
+      agentOnly == k \in Adopt(t,d,k) /\ Mutation # "omitRestriction"
   IN
-  /\ tab[t].pc = "send" /\ PC(t,"wait") /\ Release(k)
-  /\ handed' = handed \cup {t}
+  /\ Fixed /\ tab[t].pc = "idle" /\ (k = "old" \/ Movable)
+  /\ d.text[k] = Original /\ (~Busy(d,k) \/ Mutation = "ignoreLease")
+  /\ Publish(t, <<Row(t,k,[Latest EXCEPT !.lease[k] = t])>>) /\ Release(k)
+  /\ tab' = [tab EXCEPT ![t].pc = "wait", ![t].k = k, ![t].local = Adopt(t,d,k)]
   /\ unrestricted' = (unrestricted \/ (Quoted /\ ~agentOnly))
-  /\ UNCHANGED <<text, mark, lease, events, move, edit, lostEdit>>
+  /\ UNCHANGED <<notified, moved, edit, lostEdit>>
 
-\* sendLease after the TTL: reads see null, not necessarily a physical removal.
-\* Limit expiry to a tab that abandoned its outstanding request: no delayed ack.
-Expire(t) ==
-  LET k == tab[t].k IN
-  /\ AllowExpiry /\ tab[t].pc = "wait" /\ lease[k] = t
-  /\ lease' = [lease EXCEPT ![k] = 0] /\ PC(t,"gone")
-  /\ UNCHANGED <<text, mark, lock, events, move, edit, handed, lostEdit, unrestricted>>
+\* carryPaneState -> underSendLock(old) -> drafts.move. Source text, source lease,
+\* destination and restriction come from d; every write below belongs to THAT SAME task.
+Move(t) == \E i \in LockViews(t,"old") :
+  LET d == View(i)
+      marked == "old" \in (Adopt(t,d,"old") \cup d.mark)
+      m == IF marked THEN [Latest EXCEPT !.mark = @ \cup {"new"}] ELSE Latest
+      copy == [m EXCEPT !.text["new"] = d.text["old"]]
+      clear == [copy EXCEPT !.text["old"] = <<>>]
+      finish == [clear EXCEPT !.mark = @ \ {"old"}]
+      rows == (IF marked THEN <<Row(t,"",m)>> ELSE <<>>) \o <<Row(t,"new",copy)>>
+              \o (IF Mutation = "keepSource" THEN <<>> ELSE <<Row(t,"old",clear), Row(t,"",finish)>>)
+  IN
+  /\ Fixed /\ Movable /\ ~moved /\ tab[t].pc = "idle"
+  /\ d.text["old"] = Original /\ ~Busy(d,"old") /\ d.text["new"] = <<>>
+  /\ Publish(t,rows) /\ Release("old") /\ moved' = TRUE
+  /\ tab' = [tab EXCEPT ![t].local = IF marked THEN (@ \ {"old"}) \cup {"new"} ELSE @ \ {"old","new"}]
+  /\ UNCHANGED <<notified, edit, lostEdit, unrestricted>>
 
-\* Other-page storage event (or lease timer refresh): rereads current values,
-\* not the historical event.newValue. Same-tab callbacks do not interrupt a turn.
-Deliver(t,k) ==
-  /\ Keep /\ Idle(t) /\ <<t,k>> \in events /\ events' = events \ {<<t,k>>}
-  /\ tab' = [tab EXCEPT ![t].local = IF text[k] = <<>> THEN @ \ {k} ELSE @ \cup ({k} \cap mark),
-                        ![t].edited = @ \/ (tab[t].pc = "wait" /\ tab[t].k = k /\ ~Prefix(text[k]))]
-  /\ UNCHANGED <<text, mark, lease, lock, move, edit, handed, lostEdit, unrestricted>>
-
-\* One box edit after a handoff: append a character, or clear then retype
-\* the same bytes in a later turn. Editor t may itself be the pending sender.
-EditBox(t) ==
-  LET k == "old" IN
-  /\ EditCase /\ Idle(t) /\ CanEdit(t) /\ handed # {} /\ edit = 0 /\ text[k] = Original
+\* ComposerDraftStore.set(...,"box"): a later input task appends or empties the box.
+EditBox(t) == \E i \in Views(t) :
+  /\ Fixed /\ scenario \in {"edit","append","retype"} /\ edit = 0 /\ Handed # {}
+  /\ tab[t].pc # "gone" /\ View(i).text["old"] = Original
   /\ \E op \in {"append","clear"} :
-       /\ scenario = "edit" \/ (op = "append") = (scenario = "append")
-       /\ scenario = "edit" \/ scenario = "retype" \/ tab[t].pc = "wait"
-       /\ text' = [text EXCEPT ![k] = IF op = "append" THEN Append(@,3) ELSE <<>>]
+       /\ (scenario = "edit" \/ (op = "append") = (scenario = "append"))
+       /\ LET v == IF op = "append" THEN Append(Original,3) ELSE <<>> IN
+          Publish(t, <<Row(t,"old",[Latest EXCEPT !.text["old"] = v])>>)
        /\ edit' = IF op = "append" THEN 3 ELSE t
        /\ tab' = [tab EXCEPT ![t].edited = @ \/ (op = "clear" /\ tab[t].pc = "wait")]
-  /\ Notice(t,k)
-  /\ UNCHANGED <<mark, lease, lock, move, handed, lostEdit, unrestricted>>
-Retype(t) ==
-  /\ edit = t /\ Idle(t) /\ CanEdit(t) /\ text["old"] = <<>>
+  /\ UNCHANGED <<fence, notified, moved, lostEdit, unrestricted>>
+
+\* ComposerDraftStore.set(...,"box"): the editor retypes the same bytes on a later turn.
+Retype(t) == \E i \in Views(t) :
+  /\ Fixed /\ edit = t /\ tab[t].pc # "gone" /\ View(i).text["old"] = <<>>
   /\ "retypeBeforeRefresh" \in Interleavings \/ tab[Other(t)].pc # "wait" \/ tab[Other(t)].edited
-  /\ text' = [text EXCEPT !["old"] = <<2>>] /\ edit' = 3 /\ Notice(t,"old")
-  /\ UNCHANGED <<tab, mark, lease, lock, move, handed, lostEdit, unrestricted>>
+  /\ Publish(t, <<Row(t,"old",[Latest EXCEPT !.text["old"] = <<2>>])>>) /\ edit' = 3
+  /\ UNCHANGED <<tab, fence, notified, moved, lostEdit, unrestricted>>
 
-\* Promise.then(settle): refresh the draft, decide what to keep, then set().
-\* Another process may edit between the getItem and setItem/removeItem.
-ReadAck(t) ==
-  LET v == text[tab[t].k] IN
-  /\ Keep /\ tab[t].pc = "wait"
-  /\ ~Quoted
+\* onDraftStorage -> refresh(key): the oldest outstanding remote text/lease event.
+\* Its handler reads storage as visible NOW, not the event's historical newValue.
+Deliver(t) == \E i \in Views(t) :
+  LET pending == {j \in (notified[t]+1)..Top : history[j].by = Other(t) /\ history[j].event # ""}
+      j == CHOOSE n \in pending : \A p \in pending : n <= p
+      k == history[j].event
+  IN
+  /\ Fixed /\ tab[t].pc # "gone" /\ pending # {} /\ i >= j
+  /\ seen' = [seen EXCEPT ![t] = i] /\ notified' = [notified EXCEPT ![t] = j]
+  /\ tab' = [tab EXCEPT ![t].local = Adopt(t,View(i),k),
+                        ![t].edited = @ \/ (tab[t].pc = "wait" /\ tab[t].k = k /\ ~Prefix(View(i).text[k]))]
+  /\ UNCHANGED <<history, fence, moved, edit, lostEdit, unrestricted>>
+
+\* Composer.send's result.then(settle)...finally(ended): refresh, trim, store, end.
+\* The promise reaction chain is outside the claim lock. The text write precedes the
+\* lease removal; both use the single view chosen for this checkpoint.
+Ack(t) == \E i \in Views(t) :
+  LET k == tab[t].k
+      v == View(i).text[k]
+      keep == IF Mutation = "clearAll" THEN <<>>
+              ELSE IF tab[t].edited \/ ~Prefix(v) THEN v ELSE Tail(v)
+      write == [Latest EXCEPT !.text[k] = keep]
+  IN
+  /\ Fixed /\ tab[t].pc = "wait" /\ ~Quoted
+  /\ "staleAck" \in Interleavings \/ v = Latest.text[k]
   /\ scenario # "retype" \/ edit = 3
-  /\ tab' = [tab EXCEPT ![t].pc = "writeAck",
-                        ![t].result = IF Mutation = "clearAll" THEN <<>>
-                                      ELSE IF tab[t].edited \/ ~Prefix(v) THEN v ELSE Tail(v)]
-  /\ UNCHANGED <<text, mark, lease, lock, events, move, edit, handed, lostEdit, unrestricted>>
-WriteAck(t) ==
-  LET k == tab[t].k IN
-  /\ tab[t].pc = "writeAck" /\ text' = [text EXCEPT ![k] = tab[t].result]
-  /\ lostEdit' = (lostEdit \/ ~((Chars(text[k]) \cap {2,3}) \subseteq Chars(tab[t].result)))
-  /\ PC(t,"ackMark") /\ Notice(t,k)
-  /\ UNCHANGED <<mark, lease, lock, move, edit, handed, unrestricted>>
-AckMark(t) ==
-  LET k == tab[t].k IN
-  /\ Keep /\ tab[t].pc = "ackMark"
-  /\ mark' = IF tab[t].result = <<>> THEN mark \ {k} ELSE mark
-  /\ tab' = [tab EXCEPT ![t].pc = "end", ![t].local = IF tab[t].result = <<>> THEN @ \ {k} ELSE @]
-  /\ UNCHANGED <<text, lease, lock, events, move, edit, handed, lostEdit, unrestricted>>
-End(t) ==
-  LET k == tab[t].k IN
-  /\ tab[t].pc = "end" /\ PC(t,"done") /\ lease' = [lease EXCEPT ![k] = 0]
-  /\ "endDuringMove" \in Interleavings \/ k # "old" \/ tab[Other(t)].pc \notin {"destination","moveLease"}
-  /\ Notice(t,k)
-  /\ UNCHANGED <<text, mark, lock, move, edit, handed, lostEdit, unrestricted>>
+  /\ Publish(t, <<Row(t,k,write), Row(t,k,[write EXCEPT !.lease[k] = 0])>>)
+  /\ tab' = [tab EXCEPT ![t].pc = "done"]
+  /\ lostEdit' = (lostEdit \/ ~((Chars(Latest.text[k]) \cap {2,3}) \subseteq Chars(keep)))
+  /\ UNCHANGED <<fence, notified, moved, edit, unrestricted>>
 
-\* carryPaneState takes ONLY the source key's lock. move refreshes both keys,
-\* then uses its cached source text but reads the source LEASE from storage again.
-StartMove(t) ==
-  /\ Movable /\ move = "ready" /\ tab[t].pc = "idle" /\ Free("old")
-  /\ text["old"] = Original
-  /\ Take(t,"old") /\ move' = "moving" /\ PC(t,"destination")
-  /\ UNCHANGED <<text, mark, lease, events, edit, handed, lostEdit, unrestricted>>
-ReadDestination(t) ==
-  /\ tab[t].pc = "destination"
-  /\ IF text["new"] = <<>> THEN PC(t,"moveLease") /\ UNCHANGED <<move,lock>>
-     ELSE PC(t,"idle") /\ move' = "done" /\ Release("old")
-  /\ UNCHANGED <<text, mark, lease, events, edit, handed, lostEdit, unrestricted>>
-CheckMove(t) ==
-  /\ tab[t].pc = "moveLease"
-  /\ IF lease["old"] = 0 THEN PC(t,"moveMark") /\ UNCHANGED <<move,lock>>
-     ELSE PC(t,"idle") /\ move' = "done" /\ Release("old")
-  /\ UNCHANGED <<text, mark, lease, events, edit, handed, lostEdit, unrestricted>>
-MoveMark(t) ==
-  /\ tab[t].pc = "moveMark" /\ PC(t,"copy")
-  /\ mark' = IF "old" \in (tab[t].local \cup mark) THEN mark \cup {"new"} ELSE mark
-  /\ UNCHANGED <<text, lease, lock, events, move, edit, handed, lostEdit, unrestricted>>
-Copy(t) ==
-  /\ tab[t].pc = "copy" /\ text' = [text EXCEPT !["new"] = Original]
-  /\ PC(t,"clear") /\ Notice(t,"new")
-  /\ UNCHANGED <<mark, lease, lock, move, edit, handed, lostEdit, unrestricted>>
-Clear(t) ==
-  /\ tab[t].pc = "clear" /\ PC(t,"finishMove")
-  /\ text' = IF Mutation = "keepSource" THEN text ELSE [text EXCEPT !["old"] = <<>>]
-  /\ Notice(t,"old")
-  /\ UNCHANGED <<mark, lease, lock, move, edit, handed, lostEdit, unrestricted>>
-FinishMove(t) ==
-  /\ tab[t].pc = "finishMove" /\ move' = "done" /\ Release("old")
-  /\ mark' = mark \ {"old"}
-  /\ tab' = [tab EXCEPT ![t].pc = "idle", ![t].local = (@ \ {"old"}) \cup (mark \cap {"new"})]
-  /\ UNCHANGED <<text, lease, events, edit, handed, lostEdit, unrestricted>>
+\* sendLease's TTL check: advance past the abandoned sender's deadline, no storage write.
+Expire(t) ==
+  /\ Fixed /\ AllowExpiry /\ tab[t].pc = "wait" /\ tab' = [tab EXCEPT ![t].pc = "gone"]
+  /\ UNCHANGED <<history, seen, fence, notified, moved, edit, lostEdit, unrestricted>>
 
 Next ==
-  \/ \E t \in Tabs, k \in Keys : StartClaim(t,k) \/ Deliver(t,k)
-  \/ \E t \in Tabs : ReadClaim(t) \/ Adopt(t) \/ CheckLease(t) \/ Publish(t) \/ Handoff(t)
-                     \/ Expire(t) \/ EditBox(t) \/ Retype(t)
-                     \/ ReadAck(t) \/ WriteAck(t) \/ AckMark(t) \/ End(t)
-                     \/ StartMove(t) \/ ReadDestination(t) \/ CheckMove(t) \/ MoveMark(t) \/ Copy(t) \/ Clear(t) \/ FinishMove(t)
+  \/ \E t \in Tabs, k \in Keys : Handoff(t,k)
+  \/ \E t \in Tabs : Move(t) \/ EditBox(t) \/ Retype(t) \/ Deliver(t) \/ Ack(t) \/ Expire(t)
 Spec == Init /\ [][Next]_vars
 
-SentAtMostOnce == handed # Tabs
+SentAtMostOnce == Handed # Tabs
 AckRemovesOnlySent == ~lostEdit
 AgentOnlyNeverToShell == ~unrestricted
+\* Check committed task boundaries and accepted handoffs through stale views,
+\* not a transient copy prefix inside the move's write batch.
 MoveNeverDuplicates ==
-  ~(text["old"] = Original /\ text["new"] = Original /\
-    \A k \in Keys : Free(k) /\ lease[k] = 0)
+  /\ ~(\A k \in Keys : Latest.text[k] = Original /\ ~Busy(Latest,k))
+  /\ {tab[t].k : t \in Handed} # Keys
 =============================================================================
