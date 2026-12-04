@@ -54,7 +54,8 @@ self.addEventListener("activate", (event) => {
 
 function shellFiles(html) {
   const files = new Set();
-  for (const [, path] of html.matchAll(/<(?:script|link)\b[^>]*?\s(?:src|href)="(\/assets\/[^"?#]+\.(?:js|css))"/g)) files.add(path);
+  // the build's own URLs are relative to the shell's <base href> (ROOT); the hosted shell's are root-absolute
+  for (const [, path] of html.matchAll(/<(?:script|link)\b[^>]*?\s(?:src|href)="((?:\.\/|\/)assets\/[^"?#]+\.(?:js|css))"/g)) files.add(path.startsWith("./") ? ROOT + path.slice(2) : path);
   return [...files];
 }
 
@@ -83,17 +84,17 @@ async function keepShell(response, spare) {
     if (!file) return;
     await cache.put(path, file);
   }
-  await cache.put("/", response);
+  await cache.put(ROOT, response);
   const files = await caches.open(FILES);
   const names = (await caches.keys()).filter((name) => name !== CACHE && name !== FILES && name !== spare);
   for (const name of names) {
     const old = await caches.open(name);
-    const oldShell = await old.match("/");
+    const oldShell = await old.match(ROOT);
     const starts = new Set(oldShell ? shellFiles(await oldShell.text()) : []);
     for (const request of await old.keys()) {
       const path = new URL(request.url).pathname;
-      const into = isLongLived(path) ? files
-        : starts.has(path) || (buildFiles && buildFiles.has(path)) ? cache : null;
+      const into = isLongLived(route(path)) ? files
+        : starts.has(path) || (buildFiles && buildFiles.has(route(path))) ? cache : null;
       if (!into || (await into.match(request))) continue;
       const file = await old.match(request);
       if (file && !isPage(file)) await into.put(request, file);
@@ -120,7 +121,7 @@ function keptRecently(response) {
 
 async function keptShell() {
   for (const name of [CACHE, ...(await caches.keys()).filter((name) => name !== CACHE && name !== FILES)]) {
-    const response = await (await caches.open(name)).match("/");
+    const response = await (await caches.open(name)).match(ROOT);
     if (response) return { response, cache: name };
   }
   return null;
@@ -128,6 +129,16 @@ async function keptShell() {
 
 // Only the shell build stamps this contract. Server-served workers keep their fetch behavior.
 const RELAY_RESOURCES = null;
+
+// Behind a reverse proxy the app lives under a prefix (`/foo/`), which is this worker's scope: the proxy
+// strips it, so a route is told by `route(pathname)` and sent to `under(route)`. The hosted shell's scopes
+// (`/s/<id>/`) are not prefixes of a root-served build, so its root stays "/".
+const ROOT = (() => {
+  if (RELAY_RESOURCES) return "/";
+  try { return new URL(self.registration.scope).pathname; } catch { return "/"; }
+})();
+const under = (path) => (ROOT === "/" ? path : ROOT + path.slice(1));
+const route = (pathname) => (ROOT !== "/" && pathname.startsWith(ROOT) ? pathname.slice(ROOT.length - 1) : pathname);
 
 if (RELAY_RESOURCES) self.addEventListener("message", (event) => {
   if (event.data?.type === "ovis-relay-resources-v1") event.ports[0]?.postMessage({ type: "ovis-relay-resources-v1" });
@@ -237,7 +248,8 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith("/api/") || url.pathname === "/ws") return;
+  const path = route(url.pathname);
+  if (path.startsWith("/api/") || path === "/ws") return;
 
   if (RELAY_RESOURCES) {
     const scope = new URL(self.registration.scope).pathname;
@@ -252,7 +264,7 @@ self.addEventListener("fetch", (event) => {
   }
 
   // a sign-in's return carries its code in the address: never answered or kept by this worker
-  if (request.mode === "navigate" && url.pathname === "/callback") return;
+  if (request.mode === "navigate" && path === "/callback") return;
   if (request.mode === "navigate") {
     event.respondWith(
       (async () => {
@@ -284,10 +296,10 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (isCacheFirst(url.pathname)) {
+  if (isCacheFirst(path)) {
     event.respondWith(
       (async () => {
-        const cache = await caches.open(isLongLived(url.pathname) ? FILES : CACHE);
+        const cache = await caches.open(isLongLived(path) ? FILES : CACHE);
         const own = await cache.match(request);
         if (own) return own;
         const older = await caches.match(request);
@@ -295,7 +307,7 @@ self.addEventListener("fetch", (event) => {
           // a file only the cache of the name before still holds, asked for while the new shell's
           // copy is being kept: it is kept here too, so keepShell's retirement of that cache does
           // not take the only copy of a file the new shell uses.
-          if (ofThisBuild(url.pathname)) event.waitUntil(cache.put(request, older.clone()).catch(() => undefined));
+          if (ofThisBuild(path)) event.waitUntil(cache.put(request, older.clone()).catch(() => undefined));
           return older;
         }
         const response = await fetch(request);
@@ -366,7 +378,7 @@ async function answerFromAlert(data, index) {
   if (!answer) return;
   let body;
   try {
-    const response = await self.fetch("/api/pane/prompt/answer", {
+    const response = await self.fetch(under("/api/pane/prompt/answer"), {
       method: "POST",
       headers: { "content-type": "application/json", "x-herdr-machine": "1" },
       body: JSON.stringify({ pane_id: data.pane_id, prompt_id: data.prompt_id, option_index: answer.option_index }),
@@ -386,8 +398,8 @@ async function answerFromAlert(data, index) {
     body,
     tag: data.tag,
     data: { pane_id: data.pane_id, machine_id: data.machine_id, workspace_id: data.workspace_id, alert_id: crypto.randomUUID() },
-    icon: "/icons/icon-192.png?v=mono1",
-    badge: "/icons/badge-96.png?v=mono1",
+    icon: under("/icons/icon-192.png?v=mono1"),
+    badge: under("/icons/badge-96.png?v=mono1"),
   });
 }
 
@@ -420,9 +432,9 @@ self.addEventListener("push", (event) => {
           pane_id: payload.pane_id || null, machine_id: payload.machine_id || "local", workspace_id: payload.workspace_id || null, alert_id: alertId,
           ...(answers ? { prompt_id: payload.prompt_id, actions: answers, title: payload.title || "Ovis", tag } : {}),
         },
-        icon: "/icons/icon-192.png?v=mono1",
+        icon: under("/icons/icon-192.png?v=mono1"),
         // Android's status bar and small icon: white on transparent, or Chrome's bell
-        badge: "/icons/badge-96.png?v=mono1",
+        badge: under("/icons/badge-96.png?v=mono1"),
       });
       await closeEarlierAlerts(tag, earlier);
     })(),
@@ -432,7 +444,7 @@ self.addEventListener("push", (event) => {
 function isAppWindow(url) {
   let parsed;
   try { parsed = new URL(url); } catch { return false; }
-  const path = parsed.pathname;
+  const path = route(parsed.pathname);
   if (path.startsWith("/api/") || path === "/ws") return false;
   const last = path.slice(path.lastIndexOf("/") + 1);
   if (last.includes(".") && last !== "index.html") return false;
@@ -460,11 +472,11 @@ self.addEventListener("notificationclick", (event) => {
   // they are off; a refusal (signed out, an older server) changes nothing
   if (paneId && typeof self.fetch === "function") {
     event.waitUntil((async () => {
-      const status = await self.fetch("/api/telemetry", { cache: "no-store" });
+      const status = await self.fetch(under("/api/telemetry"), { cache: "no-store" });
       if (!status.ok) return;
       const counts = await status.json();
       if (counts?.enabled !== true || counts.blocked_by_env !== false || counts.notice_seen !== true) return;
-      await self.fetch("/api/telemetry", {
+      await self.fetch(under("/api/telemetry"), {
         method: "POST",
         headers: { "content-type": "application/json", "x-herdr-update": "1" },
         body: JSON.stringify({ alert_opened: true }),
@@ -479,7 +491,7 @@ self.addEventListener("notificationclick", (event) => {
       if (click !== latestNotificationClick) return;
       // the app's own path: the PC's scope in the hosted shell, whose host never hears which pane:
       // there the pane rides in the fragment (src/lib/pageQuery.ts)
-      const home = shellServerId() === null ? "/" : `/s/${shellServerId()}/`;
+      const home = shellServerId() === null ? ROOT : `/s/${shellServerId()}/`;
       const url = paneId ? `${home}${shellServerId() === null ? "?" : "#"}machine=${encodeURIComponent(machineId)}${workspaceId ? `&ws=${encodeURIComponent(workspaceId)}` : ""}&pane=${encodeURIComponent(paneId)}&view=chat` : home;
       const selectLatest = (client) => { if (client && latestNotificationSelection) client.postMessage(latestNotificationSelection); };
       const open = async () => {
@@ -561,7 +573,7 @@ self.addEventListener("pushsubscriptionchange", (event) => {
     return;
   }
   const post = (method, body) =>
-    fetch("/api/push/subscribe", { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    fetch(under("/api/push/subscribe"), { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   event.waitUntil(
     (async () => {
       const previous = event.oldSubscription;
@@ -569,7 +581,7 @@ self.addEventListener("pushsubscriptionchange", (event) => {
       if (!fresh) {
         const key = previous && previous.options.applicationServerKey
           ? previous.options.applicationServerKey
-          : (await (await fetch("/api/push")).json()).public_key;
+          : (await (await fetch(under("/api/push"))).json()).public_key;
         fresh = await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
       }
       await post("POST", { subscription: fresh.toJSON() });

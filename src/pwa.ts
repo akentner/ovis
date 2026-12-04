@@ -8,6 +8,7 @@
 // The desktop app's window on a PC's page of its own server (lib/shellMode.ts desktopShellPage) registers
 // none either: its server answers that scope with the app's page, not a worker.
 import { appShell } from "./lib/appShell.ts";
+import { withBase } from "./lib/basePath.ts";
 import { desktopShellPage, retireServiceWorkers, shellMode, shellServiceWorker } from "./lib/shellMode.ts";
 
 const bundled = appShell() !== null;
@@ -21,7 +22,7 @@ if (bundled && "serviceWorker" in navigator) {
 window.addEventListener("load", () => {
   if (bundled || !("serviceWorker" in navigator)) return;
   const desktopPc = desktopShellPage({ pathname: window.location.pathname, ovisAccount: (window as { ovisAccount?: unknown }).ovisAccount });
-  const worker = desktopPc ? null : shellMode() === "relay" ? shellServiceWorker(window.location.pathname) : { script: "/sw.js", scope: "/" };
+  const worker = desktopPc ? null : shellMode() === "relay" ? shellServiceWorker(window.location.pathname) : { script: withBase("/sw.js"), scope: withBase("/") };
   if (worker === null) return;
   navigator.serviceWorker.register(worker.script, { scope: worker.scope }).catch((err) => {
     console.warn("service worker registration failed", err);
