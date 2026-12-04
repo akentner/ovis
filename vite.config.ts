@@ -55,6 +55,8 @@ export default defineConfig(async ({ mode }) => ({
     },
   },
   // Keep Vite 6's syntax targets when changing the bundler, including installed mobile clients.
+  // the served client is prefix-agnostic: server/base-path.ts puts `<base href>` in its shell, so ./assets resolves under any proxy path
+  base: mode === "shell" ? "/" : "./",
   build: { outDir: mode === "shell" ? "dist-shell" : "dist", target: ["es2020", "edge88", "firefox78", "chrome87", "safari14"],
     // every module the first screen loads goes into the entry chunk, so its CSS is one index-*.css in import order: a
     // module shared with a lazy surface (SettingsControls) otherwise lands in a common chunk whose stylesheet the page
