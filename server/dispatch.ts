@@ -21,6 +21,7 @@ import { handleTailnetNodeRequest, tailnetNodeGate, type TailnetNodes } from "./
 import { TAILSCALE_CONTROLS } from "./dispatch-routes.ts";
 import { badRequest, errorResponse, jsonResponse, readJsonObject, setRequestRoute, wordedHeaders, wordHerdrFailures } from "./http.ts";
 import { requestOrigin, serveStatic } from "./static.ts";
+import { requestBasePath, scopeCookies } from "./base-path.ts";
 import { compressResponse } from "./compress.ts";
 import { handleTasksRequest } from "./tasks-routes.ts";
 import { handlePlanRequest } from "./plan-routes.ts";
@@ -248,7 +249,7 @@ function agentModelsHandler(detector: AgentDetector): ReturnType<typeof createAg
 export async function handleRequest(request: Request, ctx: ServerContext): Promise<Response | undefined> {
   const { options, hostname, token, bridgeToken, bootId, devices, preferences, herdrSidebar, identityOf, serveOnly, portalGuards, shellAgents, agentDetector, agentOffered, agentInstaller, openCodeState, approvals, acp, cliProxyRoutes, usageLogin, usage, voice, browserSnapshot, core, seen, piReader, orderSequence, clientConnectionLog, requestLog, portalStartupResult, portalStartup } = ctx.services;
   const { sidecar, serialize, push, alertWebhook, logPushError, omo, gjc, claudeAgents, opencodeAgents, taskAgents, plans, clientSnapshot, machines, broadcastAll, collector, queueFirstMessage, askFirstMessage } = core;
-  return requestLog.handle(request, async (headers) => {
+  const answered = await requestLog.handle(request, async (headers) => {
   if (options.profile === "machine") wordHerdrFailures(machineFailure, machineLayoutReason);
   const startup = portalStartupResult ?? await portalStartup;
   if (!startup.ok) {
@@ -721,6 +722,7 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
         relay = new MachineRelay(machines, machineId, watch, browserSnapshot,
           (browser) => ctx.services.relayReceiptIds.scope(machineId, principal, browser), commandBrowser, takesTabs);
         await relay.ready;
+        scopeCookies(headers, requestBasePath(request));
         const upgraded = ctx.upgrade(request, { headers, data: connectionData({ relay, deviceId, readOnly: watch, ...(access.level === "full" && access.via === "open" ? { open: true } : {}), ...recheck, ...(untilRefused ? { untilLock: untilRefused } : {}) }) });
         if (upgraded) return undefined;
         relay.close();
@@ -752,6 +754,7 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
       pairings: machinePairingEvents(ctx, access, keys, joinViewer),
     } : undefined;
     const managedReceipts = options.bridgeOnly === true && ctx.peer.kind !== "relay" && bearerMatches(request, token);
+    scopeCookies(headers, requestBasePath(request));
     const upgraded = ctx.upgrade(request, { headers, data: connectionData({ machineEvents, localRoster, listJoins, deviceId, commandBrowser, managedReceipts, ...(ctx.peer.kind === "relay" && ctx.peer.device.id === deviceId && ctx.peer.key ? { provedKey: ctx.peer.key } : {}), readOnly, ...(openAccess && !bridgeAuthorized ? { open: true } : {}), bridge: bridgeAuthorized, ...(surface ? { surface } : {}), ...(ingress === undefined ? {} : { ingress }), ...recheck, ...(untilRefused ? { untilLock: untilRefused } : {}) }) });
     if (upgraded) return undefined;
     return new Response("websocket upgrade required", { status: 426 });
@@ -1303,9 +1306,11 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
 
   // static client - public even when the API is gated, so the login UI can load
   setRequestRoute("static");
-  return serveStatic(pathname, request.headers.get("accept-encoding"), requestOrigin(request));
+  return serveStatic(pathname, request.headers.get("accept-encoding"), requestOrigin(request), requestBasePath(request));
   })());
   });
+  if (answered !== undefined) scopeCookies(answered.headers, requestBasePath(request));
+  return answered;
 }
 
 function stopRefusalText(refused: StopRefusal): string {
