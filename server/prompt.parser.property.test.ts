@@ -16,7 +16,7 @@ test("unrelated numbered messages above a Claude menu cannot supply its choices 
   }));
 });
 
-test("a wrap in the Claude menu's navigation hint keeps the question actionable (#cf07f34b22)", () => {
+test("a wrap in the Claude menu's navigation hint keeps the question actionable (commit cf07f34b22)", () => {
   fc.assert(fc.property(choice, fc.constantFrom(" · Esc to\ncancel", "\n· Esc to cancel", " · Esc\n  to cancel"), (value, end) => {
     const screen = menu(value, `Enter to select · ↑/↓ to navigate${end}`);
     expect(parseInteractivePrompt("claude", screen)).toMatchObject({
