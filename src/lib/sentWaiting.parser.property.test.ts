@@ -71,12 +71,12 @@ test("a sent message without a transcript record remains recoverable after the a
     try {
       waiting.settleWaitingSends(key, [prior], base - 10, true);
       waiting.rememberWaitingSend(key, "missing", base);
-      waiting.restingSince?.(key, then);
+      waiting.restingSince(key, then);
       waiting.expireWaitingSends(key, then);
       expect(left(key)).toEqual(["missing"]);
       waiting.observeWaitingClock(key, stamp(then + 1), then + 1, then + 1);
       waiting.settleWaitingSends(key, [prior], then + 1, true);
-      waiting.markUnanswered?.(key, then + 2);
+      waiting.markUnanswered(key, then + 2);
       expect(waiting.currentWaitingSends(key).map(({ text, unanswered }) => [text, unanswered])).toEqual([["missing", true]]);
     } finally { waiting.forgetWaitingSends(key); }
   }));

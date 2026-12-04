@@ -3,8 +3,7 @@ import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fc } from "../shared/property.test-helpers.ts";
-import * as delivery from "./pi-delivery.ts";
-import { capturePiDeliveryAnchor, matchPiDeliveries } from "./pi-delivery.ts";
+import { capturePiDeliveryAnchor, matchPiDeliveries, piRecordText } from "./pi-delivery.ts";
 
 const stamp = Date.UTC(2026, 9, 24);
 const session = "0b8e6f0e-8d3f-4c1a-9a53-6c2b7a1d9e42";
@@ -56,7 +55,7 @@ test("Pi confirms multiline pastes independent of terminal line endings (#2686)"
     withBranch((path, anchor) => {
       const lines = values.map((value) => `file ${value}`);
       appendFileSync(path, entry("own", "base", "user", lines.join("\n")));
-      expect(matchPiDeliveries(path, [{ id: "own", text: delivery.piRecordText(lines.join(end)), anchor }]).consumed).toEqual(["own"]);
+      expect(matchPiDeliveries(path, [{ id: "own", text: piRecordText(lines.join(end)), anchor }]).consumed).toEqual(["own"]);
     });
   }));
 });
