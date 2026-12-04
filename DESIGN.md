@@ -1944,7 +1944,8 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   under a **+N resting** line, after the ones that wait, work or finished unread, with the selected
   agent in sight through it. A finish nobody read stays above the line, as the state groups keep
   Done open and the Codex app keeps its unread dot in the list: its workspace row already draws
-  the check, and a row folded away is a finish nobody is told about. Reading it folds it. While the pointer, the keyboard focus or a touch that just ended is in the list, the rows
+  the check, and a row folded away is a finish nobody is told about. Reading it folds it. While
+  the pointer, the keyboard focus or a touch that just ended is in the list, the rows
   keep the order and the side of the line they were drawn on, so no row moves under a hand; what
   the reader does (the filter, the fold, a selection, a pin) draws them anew at once. One change
   does not wait for the hand to leave: an agent that starts to wait for the reader shows through
