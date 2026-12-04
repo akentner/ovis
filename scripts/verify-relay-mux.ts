@@ -17,6 +17,9 @@ const slices = [
   [engine, "retirement", "MuxEngine.admit MuxEngine.dropQueue MuxEngine.dropAcceptance MuxEngine.reserve MuxEngine.release MuxEngine.cleanup MuxEngine.dispose MuxEngine.retire MuxEngine.reset"],
   [engine, "body", "HttpStream.constructor HttpStream.accept HttpStream.headers HttpStream.write HttpStream.end HttpStream.receiveData HttpStream.finishBody HttpStream.deliver HttpStream.stopRequest HttpStream.stopUpload HttpStream.failBody"],
   [engine, "socket", "WsStream.accept WsStream.send WsStream.receiveFragment WsStream.deliver WsStream.close WsStream.closeSent WsStream.receiveClose WsStream.finishClose WsStream.notify WsStream.fail MuxEngine.timer"],
+  // what the oracle reads (stats, senderIdle, live) and the accounting the pinned methods call into
+  [engine, "accounting", "MuxEngine.stats MuxEngine.senderIdle MuxEngine.openHttp MuxEngine.openWs MuxEngine.touch MuxEngine.retainMetadata MuxEngine.releaseMetadata MuxEngine.canQueue MuxEngine.releaseEntry"],
+  [engine, "stream", "MuxStream.constructor MuxStream.live MuxStream.reset MuxStream.fail WsStream.reject WsStream.closedByPeer WsStream.peerClosed WsStream.discardIncoming"],
 ] as const;
 
 const printer = ts.createPrinter({ removeComments: true, newLine: ts.NewLineKind.LineFeed });
@@ -60,7 +63,7 @@ export function drift(): string[] {
 export const procedure = [
   "The verified relay mux code changed in the slices below.",
   "1. Read those decisions and .claude/skills/verify-relay-mux/README.md. Update the workload, oracle, independence argument and broken variants if their assumptions changed.",
-  "2. Run bun .claude/skills/verify-relay-mux/check.ts (or use --list, then bun .claude/skills/verify-relay-mux/check.ts <run>). All real runs must finish; each broken run must find its named rule.",
+  "2. Run bun .claude/skills/verify-relay-mux/check.ts (or use --list, then bun .claude/skills/verify-relay-mux/check.ts <run>); all runs one after another take about three minutes. All real runs must finish; each broken run must find its named rule.",
   "3. Investigate any unexpected path on the actual pair. Record measurements in README.md. Only then run bun scripts/verify-relay-mux.ts --record and commit pins.json with the change.",
 ].join("\n");
 
