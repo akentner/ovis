@@ -25,6 +25,7 @@ import { shellMode } from "./lib/shellMode.ts";
 import { isReportableWindowError } from "./lib/uncaughtErrors.ts";
 import "./lib/viewport.ts";
 import { watchSheetExits } from "./lib/sheets.ts";
+import { withoutBase } from "./lib/basePath.ts";
 
 watchSheetExits();
 reloadRestoredAppPage();
@@ -34,7 +35,7 @@ if (!container) throw new Error("#root is missing from index.html");
 const mount: HTMLElement = container;
 
 // the provider's return to a sign-in this PC's own window started (lib/account/ownWindow.ts): read once, then out of the address
-const signInReturn = shellMode() !== "relay" && window.location.pathname === CALLBACK_PATH ? takeReturn(window.location, window.history) : null;
+const signInReturn = shellMode() !== "relay" && withoutBase(window.location.pathname) === CALLBACK_PATH ? takeReturn(window.location, window.history) : null;
 const reader = readerFromSearch(pageSearch());
 reloadWhenReaderChanges(reader);
 

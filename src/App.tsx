@@ -187,6 +187,7 @@ import { InboxRail } from "./components/InboxRail.tsx";
 import { OvisMark } from "./components/OvisMark.tsx";
 import { catchTypeAhead } from "./lib/typeAhead.ts";
 import { goalStatusWord, sessionMenuLines, sizeWords, useSessionStats, workedWords } from "./lib/sessionStats.ts";
+import { withBase } from "./lib/basePath.ts";
 
 const APP_TITLE = "Ovis";
 const KEY_FOCUS_MS = 1000;
@@ -247,7 +248,7 @@ function DrawerHeadTitle({ machine, workspace, connection, watching, pcSwitch }:
 function Brand() {
   return (
     <h1 className="brand">
-      <img src="/icons/icon-192.png?v=mono1" alt="" width="22" height="22" className="brand-mark" />
+      <img src={withBase("/icons/icon-192.png?v=mono1")} alt="" width="22" height="22" className="brand-mark" />
       <span className="brand-name">
         Ovis
       </span>

@@ -19,6 +19,7 @@ import { desktopAccount, desktopSignIn, type DesktopAccountBridge, type DesktopM
 import { indexedAccountService, pcAccountServiceOf } from "./service.ts";
 import type { SignInPurpose } from "./signin.ts";
 import type { AccountProvider, AccountSession, AccountStore } from "./store.ts";
+import { withBase } from "../basePath.ts";
 
 export const CALLBACK_PATH = "/callback";
 const CHANNEL = "ovis-account-sign-in";
@@ -134,7 +135,7 @@ export const carriesReturn = (params: string): boolean => stateOf(params) !== nu
 /** The callback page's return, read once, with the code taken out of its address at once. */
 export function takeReturn(location: Pick<Location, "search">, history: Pick<History, "replaceState">): string {
   const params = location.search;
-  history.replaceState(null, "", CALLBACK_PATH);
+  history.replaceState(null, "", withBase(CALLBACK_PATH));
   return params;
 }
 

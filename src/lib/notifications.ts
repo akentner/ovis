@@ -1,6 +1,7 @@
 import type { AgentStatus } from "../../shared/protocol.ts";
 import { ENDED_NOTIFICATION_BODY, paneNotificationTag, pcNotificationTag, statusNotificationBody, TERMINALS_LOST_NOTIFICATION_BODY } from "../../shared/notify-policy.ts";
 import { callNative, hasNativePlugin, PUSH_PLUGIN } from "./nativeApp.ts";
+import { withBase } from "./basePath.ts";
 
 /**
  * Tab alerts: Web Notifications for pane status transitions while this page is open
@@ -84,7 +85,7 @@ async function show(paneId: string | null, title: string, body: string, onClick?
   if (typeof document !== "undefined" && !document.hidden) return;
   const tag = paneId === null ? pcNotificationTag(machineId) : paneNotificationTag(paneId, machineId);
   const alertId = crypto.randomUUID();
-  const options: NotificationOptions = { body, tag, data: { pane_id: paneId, machine_id: machineId, ...(workspaceId ? { workspace_id: workspaceId } : {}), alert_id: alertId }, icon: "/icons/icon-192.png?v=mono1" };
+  const options: NotificationOptions = { body, tag, data: { pane_id: paneId, machine_id: machineId, ...(workspaceId ? { workspace_id: workspaceId } : {}), alert_id: alertId }, icon: withBase("/icons/icon-192.png?v=mono1") };
   try {
     const registration = "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration() : undefined;
     if (registration?.active) {
@@ -121,7 +122,7 @@ export function pageNotifications(): boolean {
 
 export async function showTestNotification(title: string, body: string): Promise<boolean> {
   if (typeof globalThis.Notification === "undefined" || globalThis.Notification.permission !== "granted") return false;
-  const options: NotificationOptions = { body, tag: "ovis-test", icon: "/icons/icon-192.png?v=mono1" };
+  const options: NotificationOptions = { body, tag: "ovis-test", icon: withBase("/icons/icon-192.png?v=mono1") };
   try {
     const registration = "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration() : undefined;
     if (registration?.active) await registration.showNotification(title, options);

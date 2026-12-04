@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { getTransport, serverResourceUrl } from "./transport.ts";
+import { withBase } from "./basePath.ts";
 
 export interface ResourceUrlState {
   readonly url: string | null;
@@ -37,7 +38,7 @@ export function useResourceUrlState(path: string | null, retry = 0): ResourceUrl
     void load();
     return () => { live = false; abort.abort(); if (owned) URL.revokeObjectURL(owned); };
   }, [target, direct]);
-  if (direct) return { url: path, error: null };
+  if (direct) return { url: path?.startsWith("/api/") ? withBase(path) : path, error: null };
   return resolved?.target === target ? resolved.state : { url: null, error: null };
 }
 

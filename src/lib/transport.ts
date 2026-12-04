@@ -1,3 +1,5 @@
+import { basePath, routeUrl, socketUrl, withBase } from "./basePath.ts";
+
 
 export interface WebSocketLike {
   readonly CONNECTING: 0;
@@ -62,6 +64,8 @@ function nativeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   const api = target.origin === origin && target.pathname.startsWith("/api/");
   // this server's API, a PC's through it included, never redirects: a redirect target's answer is no answer (S32-1)
   if (api) init = { ...init, redirect: "error" };
+  // behind a proxy prefix the route is asked for under it; the relay transport carries the bare route
+  if (api && basePath() !== "/") input = input instanceof Request ? new Request(routeUrl(target, origin), input) : routeUrl(target, origin).href;
   // only this server's reads: a write is never given up for the caller (the server may have done it),
   // and another host's connections were not found dead
   if ((method !== "GET" && method !== "HEAD") || !api) return fetch(input, init);
@@ -94,9 +98,9 @@ export function abandonNativeReads(machineId = "local"): void {
 export const nativeTransport: Transport = {
   kind: "native",
   fetch: nativeFetch,
-  openSocket: (url) => new WebSocket(url),
-  openEventSource: (url) => new EventSource(url),
-  resourceUrl: (path) => path,
+  openSocket: (url) => new WebSocket(socketUrl(url)),
+  openEventSource: (url) => new EventSource(basePath() === "/" ? url : routeUrl(new URL(url, location.href), location.origin).href),
+  resourceUrl: (path) => withBase(path),
 };
 
 let current: Transport = nativeTransport;

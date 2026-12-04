@@ -35,6 +35,7 @@ import { INSTALLER_COMMAND, PcApprovalWait, type PlainReason, PLUGIN_COMMANDS, R
 import { RelayStepFrame, type RelayStepBack } from "./RelayStepFrame.tsx";
 import { SheepMascot } from "./SheepMascot.tsx";
 import { UnconfirmedPcNotices } from "./UnconfirmedPcNotices.tsx";
+import { withBase } from "../lib/basePath.ts";
 
 export { INSTALLER_COMMAND, PLUGIN_COMMANDS, TypedDigits };
 
@@ -439,7 +440,7 @@ export function RelayShell(props: RelayShellProps) {
   return (
     <main className={plain ? "relay-shell-screen relay-shell-plain" : "relay-shell-screen"} data-relay-state={stateName} {...(account ? { "data-account-state": account.kind } : {})}>
       <div className={plain ? "relay-shell relay-shell-signin" : "relay-shell"}>
-        {plain ? <SheepMascot screen="header" size={80} /> : <img src="/icons/icon-192.png?v=mono1" alt="" width="44" height="44" className="relay-shell-mark" />}
+        {plain ? <SheepMascot screen="header" size={80} /> : <img src={withBase("/icons/icon-192.png?v=mono1")} alt="" width="44" height="44" className="relay-shell-mark" />}
         {noneOnline}
         {content}
         {otherSaved && <OpenState open={scan} />}
