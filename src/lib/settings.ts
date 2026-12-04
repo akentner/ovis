@@ -1144,12 +1144,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("languagechange", onChange);
   }, []);
   const wantedLanguage = resolveLanguage(settings.language, browserLanguages);
-  // another language shows once its dictionary is in, never as a frame of English first
+  // another language shows once its dictionary is in, never as a frame of English first; one that cannot be fetched
+  // leaves the page in the language it shows (choosing it again tries again)
   const [resolvedLanguage, setResolvedLanguage] = useState<Language>(() => languageLoaded(wantedLanguage) ? wantedLanguage : "en");
   useEffect(() => {
     if (wantedLanguage === resolvedLanguage) return;
     let current = true;
-    void loadLanguage(wantedLanguage).catch(() => undefined).then(() => { if (current) setResolvedLanguage(wantedLanguage); });
+    loadLanguage(wantedLanguage).then(() => { if (current) setResolvedLanguage(wantedLanguage); }, () => undefined);
     return () => { current = false; };
   }, [wantedLanguage, resolvedLanguage]);
   // helpers outside React read this during the same render, so it is set before the children render

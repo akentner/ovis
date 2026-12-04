@@ -20,7 +20,8 @@ import { readerFromSearch, reloadWhenReaderChanges } from "./lib/fileReader.ts";
 import { pageSearch } from "./lib/pageQuery.ts";
 import { reloadRestoredAppPage } from "./lib/pageRestore.ts";
 import { bootRelayShell } from "./lib/relay/boot.ts";
-import { loadLanguage, resolveLanguage, type LanguageSetting } from "./lib/i18n.ts";
+import { loadLanguage, resolveLanguage, type Language, type LanguageSetting } from "./lib/i18n.ts";
+import { loadRelayShell } from "./lib/relay.ts";
 import { loadSettings, SettingsProvider } from "./lib/settings.ts";
 import { shellMode } from "./lib/shellMode.ts";
 import { isReportableWindowError } from "./lib/uncaughtErrors.ts";
@@ -62,16 +63,28 @@ function renderApp(): Root {
   return root;
 }
 
+// the first frame is in the page's language: its dictionary (one chunk) comes before it, fetched again if the
+// language changed meanwhile. A chunk that fails or takes longer than this starts the page in English, and
+// SettingsProvider switches once the dictionary is in.
+const DICTIONARY_WAIT_MS = 3000;
+function wantedLanguage(): Language {
+  let setting: LanguageSetting;
+  try { setting = loadSettings().language; } catch { setting = "system"; }
+  return resolveLanguage(setting);
+}
+async function loadWantedLanguage(): Promise<void> {
+  for (let language = wantedLanguage(); ; language = wantedLanguage()) {
+    await loadLanguage(language);
+    if (wantedLanguage() === language) return;
+  }
+}
+const languageReady = Promise.race([
+  loadWantedLanguage().catch(() => undefined),
+  new Promise<void>((resolve) => setTimeout(resolve, DICTIONARY_WAIT_MS)),
+]);
+
 // the hosted shell (app.ovis.sh) reaches its PC through the relay: it pairs or picks the PC first,
 // sets the transport, and only then mounts the app; the build a PC serves has no such meta and
-// mounts the app as before
-function start(): void {
-  if (shellMode() === "relay") bootRelayShell(mount, renderApp);
-  else renderApp();
-}
-
-// the first frame is in the page's language: its dictionary (one chunk) comes before it, and the page
-// starts in English when that chunk cannot be fetched
-let language: LanguageSetting;
-try { language = loadSettings().language; } catch { language = "system"; }
-void loadLanguage(resolveLanguage(language)).catch(() => undefined).then(start);
+// mounts the app as before. The shell takes its address in at once and draws once its dictionary is in too.
+if (shellMode() === "relay") bootRelayShell(mount, renderApp, () => Promise.all([loadRelayShell(), languageReady]).then(([shell]) => shell));
+else void languageReady.then(renderApp);
